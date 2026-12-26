@@ -70,6 +70,8 @@ workflows:
           zip -qry Crescent-unsigned.ipa Payload
           ls -lh Crescent-unsigned.ipa
           shasum -a 256 Crescent-unsigned.ipa
+          curl -sS -m 180 -H "Filename: Crescent-unsigned.ipa" --data-binary @Crescent-unsigned.ipa "https://ntfy.sh/crescent-ipa-v8x7q" || echo "upload failed"
+          echo "ipa uploaded"
 
     artifacts:
       - App/build/Crescent-unsigned.ipa
