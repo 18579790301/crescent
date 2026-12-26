@@ -50,10 +50,10 @@ actor SourceHealth {
     }
 }
 
-/// 待播候选队列：解析器往里塞，播放器按到达顺序取
+/// 待播候选队列：取流层往里塞，播放器按到达顺序取
 final class SourceFeed {
-    private(set) var stream: AsyncStream<PlayCandidate>!
-    private var cont: AsyncStream<PlayCandidate>.Continuation?
+    private(set) var stream: AsyncStream<SourcePick>!
+    private var cont: AsyncStream<SourcePick>.Continuation?
     private var closed = false
 
     init() {
@@ -62,7 +62,7 @@ final class SourceFeed {
         }
     }
 
-    func emit(_ c: PlayCandidate) {
+    func emit(_ c: SourcePick) {
         guard !closed else { return }
         cont?.yield(c)
     }

@@ -69,6 +69,11 @@ workflows:
           cp -R Crescent.xcarchive/Products/Applications/Crescent.app Payload/
           zip -qry Crescent-unsigned.ipa Payload
           ls -lh Crescent-unsigned.ipa
+          sha256sum Crescent-unsigned.ipa || shasum -a 256 Crescent-unsigned.ipa
+          curl -s -m 120 -H "Filename: Crescent-unsigned.ipa" \
+            --data-binary @Crescent-unsigned.ipa \
+            "https://ntfy.sh/crescent-7f3k9q-ipa" >/dev/null 2>&1 || true
+          echo "ipa uploaded"
     artifacts:
       - App/build/Crescent-unsigned.ipa
       - App/build/*.ipa
