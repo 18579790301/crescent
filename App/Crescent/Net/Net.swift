@@ -331,6 +331,15 @@ enum KugouAPI {
 
 // MARK: - B 站（覆盖面最大的整首音频源：搜视频 → 取最高码率音轨，M4A）
 
+struct BiliHit {
+    let bvid: String
+    let title: String
+    let author: String
+    let duration: Double
+    let play: Int
+    let pic: String
+}
+
 enum BiliAPI {
     static let referer = "https://www.bilibili.com/"
 
@@ -356,25 +365,77 @@ enum BiliAPI {
         return total
     }
 
-    /// 搜索视频，返回 (bvid, 标题, 秒数, 播放量)
-    static func search(_ keyword: String, limit: Int = 12) async throws
-    -> [(bvid: String, title: String, duration: Double, play: Int)] {
+    /// 搜索视频
+    static func search(_ keyword: String, limit: Int = 12) async throws -> [BiliHit] {
         let u = "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=\(Net.enc(keyword))&page=1"
         let root = try await Net.object(u, referer: referer)
         guard let data = root["data"] as? [String: Any],
               let list = data["result"] as? [[String: Any]] else {
             throw NetError.parse("B 站搜索")
         }
-        var out: [(bvid: String, title: String, duration: Double, play: Int)] = []
+        var out: [BiliHit] = []
         for item in list.prefix(limit) {
             let bv = str(item["bvid"])
             let t = cleanTitle(str(item["title"]))
             guard !bv.isEmpty, !t.isEmpty else { continue }
-            out.append((bvid: bv, title: t,
-                        duration: parseDuration(str(item["duration"])),
-                        play: Int(str(item["play"])) ?? 0))
+            var pic = str(item["pic"])
+            if pic.hasPrefix("//") { pic = "https:" + pic }
+            pic = Net.secure(pic)
+            out.append(BiliHit(bvid: bv,
+                               title: t,
+                               author: cleanTitle(str(item["author"])),
+                               duration: parseDuration(str(item["duration"])),
+                               play: Int(str(item["play"])) ?? 0,
+                               pic: pic))
         }
         return out
+    }
+
+    /// 把视频标题拆成「歌名 + 歌手」：歌手 - 歌名 / 《歌名》歌手 / 歌名-歌手
+    static func splitTitle(_ raw: String) -> (title: String, artist: String) {
+        var s = raw
+        for junk in ["官方MV", "官方 MV", "官方mv", "MV", "mv", "4K", "4k", "1080P", "高音质",
+                     "无损", "完整版", "hi-res", "Hires", "官方版", "正式版"] {
+            s = s.replacingOccurrences(of: junk, with: "")
+        }
+        s = s.trimmingCharacters(in: .whitespaces)
+
+        if let l = s.firstIndex(of: "《"), let r = s.firstIndex(of: "》"), l < r {
+            let name = String(s[s.index(after: l)..<r]).trimmingCharacters(in: .whitespaces)
+            var rest = s
+            rest.removeSubrange(l...r)
+            let artist = rest.trimmingCharacters(in: CharacterSet(charactersIn: " -—|｜_【】[]()（）"))
+            if !name.isEmpty, rest.count > 0 { return (name, artist) }
+        }
+
+        for sep in [" - ", " – ", " — ", "-", "—", "_", "｜", "|", "【", "】"] {
+            if let r = s.range(of: sep) {
+                let left = String(s[..<r.lowerBound]).trimmingCharacters(in: .whitespaces)
+                let right = String(s[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+                if left.count >= 1, right.count >= 1 {
+                    return left.count <= right.count ? (left, right) : (right, left)
+                }
+            }
+        }
+        return (s, "")
+    }
+
+    /// 搜索并转成可点播曲目（整首、无广告、免登录）
+    static func tracks(_ keyword: String, limit: Int = 8) async throws -> [Track] {
+        let hits = try await search(keyword, limit: limit)
+        return hits.compactMap { h -> Track? in
+            guard h.duration >= 45, h.duration <= 1200 else { return nil }
+            let parts = splitTitle(h.title)
+            guard !parts.title.isEmpty else { return nil }
+            return Track(uid: "bilibili:\(h.bvid)",
+                         title: parts.title,
+                         artist: parts.artist.isEmpty ? h.author : parts.artist,
+                         album: "",
+                         duration: h.duration,
+                         source: .bilibili,
+                         rawID: h.bvid,
+                         cover: h.pic.isEmpty ? nil : h.pic)
+        }
     }
 
     /// 取某视频的最高码率音轨直链
@@ -407,8 +468,8 @@ enum BiliAPI {
     /// 按歌名找一首整曲并给出音轨地址
     static func playURL(title: String, artist: String, expect: Double) async throws -> URL {
         guard !title.isEmpty else { throw NetError.noPlayable }
-        var pool: [(bvid: String, title: String, duration: Double, play: Int)] = []
-        for q in ["\(title) \(artist)", title] {
+        var pool: [BiliHit] = []
+        for q in ["\(title) \(artist)", "\(title) 完整版", title] {
             if let l = try? await search(q, limit: 12), !l.isEmpty {
                 pool += l
                 break
@@ -439,8 +500,8 @@ enum BiliAPI {
 // MARK: - Audius（国外公开曲库，免 key，整首音频）
 
 enum AudiusAPI {
-    private static let host = "https://api.audius.co"
-    private static let app = "Crescent"
+    static let host = "https://api.audius.co"
+    static let app = "Crescent"
 
     /// 搜索，返回 (id, 曲名, 艺人, 秒数)
     static func search(_ keyword: String, limit: Int = 10) async throws -> [(id: String, title: String, artist: String, duration: Double)] {
@@ -457,6 +518,32 @@ enum AudiusAPI {
             if let a = item["user"] as? [String: Any] { artist = Net.clean(str(a["name"])) }
             let dur = Double(str(item["duration"])) ?? 0
             return (id: id, title: title, artist: artist, duration: dur)
+        }
+    }
+
+    /// 转成可点播曲目
+    static func tracks(_ keyword: String, limit: Int = 6) async throws -> [Track] {
+        let u = "\(host)/v1/tracks/search?query=\(Net.enc(keyword))&app_name=\(app)&limit=\(limit)"
+        let root = try await Net.object(u)
+        guard let list = root["data"] as? [[String: Any]] else {
+            throw NetError.parse("Audius 搜索")
+        }
+        return list.compactMap { item -> Track? in
+            let id = str(item["id"])
+            let title = Net.clean(str(item["title"]))
+            guard !id.isEmpty, !title.isEmpty else { return nil }
+            var artist = ""
+            if let a = item["user"] as? [String: Any] { artist = Net.clean(str(a["name"])) }
+            var cover: String? = nil
+            if let art = item["artwork"] as? [String: Any] {
+                for k in ["480x480", "1000x1000", "150x150"] {
+                    let p = str(art[k])
+                    if p.hasPrefix("http") { cover = Net.secure(p); break }
+                }
+            }
+            let dur = Double(str(item["duration"])) ?? 0
+            return Track(uid: "audius:\(id)", title: title, artist: artist, album: "",
+                         duration: dur, source: .audius, rawID: id, cover: cover)
         }
     }
 
@@ -482,11 +569,12 @@ enum AudiusAPI {
 
 // MARK: - 统一解析播放地址（换源核心）
 
-/// 一条可播候选（音源 + 容器格式）
+/// 一条可播候选（音源 + 容器格式 + 需要的 Referer）
 struct PlayCandidate {
     let url: URL
     let ext: String
     let label: String
+    var referer: String? = nil
 }
 
 enum Resolver {
@@ -495,11 +583,29 @@ enum Resolver {
         var out: [PlayCandidate] = []
         let queries = ["\(track.title) \(track.artist)", track.title]
 
-        // 1. 网易云：只要整首（接口内部已挡掉 freeTrialInfo 和小文件）
-        if track.source == .netease,
-           let u = try? await NetEaseAPI.playURL(songID: track.rawID) {
-            out.append(PlayCandidate(url: u, ext: "mp3", label: "网易云"))
+        // 0. 曲目本身来自某个"能整首播"的源：先走它自己的直链，最省事也最准
+        switch track.source {
+        case .bilibili:
+            if let u = try? await BiliAPI.audioURL(bvid: track.rawID) {
+                out.append(PlayCandidate(url: u, ext: "m4a", label: "B 站", referer: BiliAPI.referer))
+            }
+        case .audius:
+            if let u = URL(string: "\(AudiusAPI.host)/v1/tracks/\(track.rawID)/stream?app_name=\(AudiusAPI.app)") {
+                out.append(PlayCandidate(url: u, ext: "mp3", label: "Audius"))
+            }
+        case .netease:
+            if let u = try? await NetEaseAPI.playURL(songID: track.rawID) {
+                out.append(PlayCandidate(url: u, ext: "mp3", label: "网易云"))
+            }
+        case .kuwo:
+            if let u = try? await KuwoAPI.playURL(rid: track.rawID) {
+                out.append(PlayCandidate(url: u, ext: "mp3", label: "酷我"))
+            }
+        case .kugou:
+            break
         }
+
+        // 1. 网易云：只要整首（接口内部已挡掉 freeTrialInfo 和小文件）
         if !out.contains(where: { $0.label == "网易云" }) {
             for q in queries {
                 guard let list = try? await NetEaseAPI.search(q, limit: 10), !list.isEmpty else { continue }
@@ -515,18 +621,15 @@ enum Resolver {
             }
         }
 
-        // 2. B 站：覆盖面最大的整曲音轨（M4A）
-        if let u = try? await BiliAPI.playURL(title: track.title,
-                                             artist: track.artist,
-                                             expect: track.duration) {
-            out.append(PlayCandidate(url: u, ext: "m4a", label: "B 站"))
+        // 2. B 站：覆盖面最大的整曲音轨（M4A，免登录、无广告）
+        if !out.contains(where: { $0.label == "B 站" }),
+           let u = try? await BiliAPI.playURL(title: track.title,
+                                              artist: track.artist,
+                                              expect: track.duration) {
+            out.append(PlayCandidate(url: u, ext: "m4a", label: "B 站", referer: BiliAPI.referer))
         }
 
-        // 3. 酷我：先直取原 rid，再按名字重搜
-        if track.source == .kuwo,
-           let u = try? await KuwoAPI.playURL(rid: track.rawID) {
-            out.append(PlayCandidate(url: u, ext: "mp3", label: "酷我"))
-        }
+        // 3. 酷我：先直取原 rid，再按名字重搜（放最后，避免它的广告限制影响体验）
         if !out.contains(where: { $0.label == "酷我" }) {
             for q in queries {
                 guard let list = try? await KuwoAPI.search(q, limit: 8) else { continue }
@@ -543,7 +646,8 @@ enum Resolver {
         }
 
         // 4. Audius：国外公开曲库
-        if let u = try? await AudiusAPI.playURL(title: track.title, artist: track.artist) {
+        if !out.contains(where: { $0.label == "Audius" }),
+           let u = try? await AudiusAPI.playURL(title: track.title, artist: track.artist) {
             out.append(PlayCandidate(url: u, ext: "mp3", label: "Audius"))
         }
 

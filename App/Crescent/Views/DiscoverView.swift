@@ -76,7 +76,7 @@ struct DiscoverView: View {
             }
             .padding(.horizontal, 13)
             .frame(height: 38)
-            .background(Color(hex: 0xEDEDF1))
+            .background(T.field)
             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -95,7 +95,7 @@ struct DiscoverView: View {
                 HStack(spacing: 10) {
                     ForEach(0..<3, id: \.self) { _ in
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Color(hex: 0xE8E8EE))
+                            .fill(T.bgGroup)
                             .frame(width: 118, height: 118)
                     }
                 }
@@ -109,7 +109,7 @@ struct DiscoverView: View {
                                 player.playAll(reco, startAt: reco.firstIndex(of: t) ?? 0, origin: "今日推荐")
                             } label: {
                                 VStack(alignment: .leading, spacing: 7) {
-                                    CoverArt(seed: t.seed, url: t.cover, size: 118, radius: 14)
+                                    TrackCover(track: t, size: 118, radius: 14)
                                     Text(t.title)
                                         .font(.system(size: 13.5, weight: .semibold))
                                         .foregroundColor(T.ink)
@@ -287,7 +287,7 @@ struct DiscoverView: View {
                             player.playAll(lib.recents, startAt: idx, origin: "最近在听")
                         } label: {
                             HStack(spacing: 11) {
-                                CoverArt(seed: t.seed, url: t.cover, size: 42, radius: 10)
+                                TrackCover(track: t, size: 42, radius: 10)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(t.title)
                                         .font(.system(size: 14, weight: .medium))
@@ -352,6 +352,7 @@ struct DiscoverView: View {
             if pickedIDs.insert(t.uid).inserted { picked.append(t) }
         }
         reco = picked
+        CoverIndex.shared.prefetch(picked)
     }
 
     /// 生成弦月自己的融合榜：两家排名 + 全网热度 + 抖音热度
@@ -368,6 +369,7 @@ struct DiscoverView: View {
             }
             listTitle = "\(k.title) · \(items.count) 首"
             listTracks = items.map { $0.track }
+            CoverIndex.shared.prefetch(listTracks)
             showList = true
         }
     }
@@ -397,6 +399,7 @@ struct DiscoverView: View {
             // 不再直接随机播：先给出完整列表，可挑某一首，也可以整单随机
             listTitle = "\(b.title) · \(list.count) 首"
             listTracks = list
+            CoverIndex.shared.prefetch(list)
             showList = true
         }
     }

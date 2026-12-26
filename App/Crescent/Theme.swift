@@ -1,23 +1,7 @@
 import SwiftUI
+import UIKit
 
-// MARK: - 设计令牌
-
-enum T {
-    static let bg       = Color(hex: 0xF6F6F8)
-    static let bgGroup  = Color(hex: 0xEFEFF3)
-    static let card     = Color.white
-    static let ink      = Color(hex: 0x101118)
-    static let ink2     = Color(hex: 0x8A8A90)
-    static let ink3     = Color(hex: 0xB4B4BA)
-    static let navy     = Color(hex: 0x1B2440)
-    static let gold     = Color(hex: 0xC08A3E)
-    static let goldSoft = Color(hex: 0xE9C178)
-    static let line     = Color(hex: 0xE9E9EE)
-    static let blue     = Color(hex: 0x2F6BFF)
-    static let green    = Color(hex: 0x34C759)
-    static let red      = Color(hex: 0xE23B3B)
-    static let dark     = Color(hex: 0x0A0C16)
-}
+// MARK: - 设计令牌（全部跟随系统 深色 / 浅色）
 
 extension Color {
     init(hex: UInt32) {
@@ -29,6 +13,52 @@ extension Color {
             opacity: 1.0
         )
     }
+
+    /// 一套色值两种外观：浅色 / 深色，系统切换自动生效
+    static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(uiColor: UIColor { trait in
+            trait.userInterfaceStyle == .dark
+                ? UIColor(red: CGFloat((dark >> 16) & 0xFF) / 255.0,
+                          green: CGFloat((dark >> 8) & 0xFF) / 255.0,
+                          blue: CGFloat(dark & 0xFF) / 255.0,
+                          alpha: 1)
+                : UIColor(red: CGFloat((light >> 16) & 0xFF) / 255.0,
+                          green: CGFloat((light >> 8) & 0xFF) / 255.0,
+                          blue: CGFloat(light & 0xFF) / 255.0,
+                          alpha: 1)
+        })
+    }
+}
+
+enum T {
+    // 背景与卡片
+    static let bg       = Color.dyn(0xF6F6F8, 0x0A0B0F)   // 页面底
+    static let bgGroup  = Color.dyn(0xEFEFF3, 0x14151B)   // 分组底
+    static let card     = Color.dyn(0xFFFFFF, 0x17181F)   // 卡片
+    static let field    = Color.dyn(0xEDEDF1, 0x1D1E26)   // 搜索框
+    static let tagBg    = Color.dyn(0xF0F0F5, 0x23242D)   // 小标签
+    static let chipBg   = Color.dyn(0xEBEBF0, 0x23242D)   // 未选中胶囊
+    static let chipInk  = Color.dyn(0x5C5C63, 0xC9C9D2)
+
+    // 文字
+    static let ink      = Color.dyn(0x101118, 0xF3F3F6)
+    static let ink2     = Color.dyn(0x8A8A90, 0x9B9BA4)
+    static let ink3     = Color.dyn(0xB4B4BA, 0x6C6C75)
+
+    // 品牌色
+    static let navy     = Color.dyn(0x1B2440, 0x24304F)
+    static let accent   = Color.dyn(0x1B2440, 0xE9C178)   // 选中/强调（深色下用金色）
+    static let gold     = Color.dyn(0xC08A3E, 0xE9C178)
+    static let goldSoft = Color.dyn(0xE9C178, 0xF2D9A6)
+
+    static let line     = Color.dyn(0xE9E9EE, 0x25262E)
+    static let blue     = Color.dyn(0x2F6BFF, 0x74A0FF)
+    static let green    = Color.dyn(0x34C759, 0x3DD468)
+    static let red      = Color.dyn(0xE23B3B, 0xFF6B6B)
+    static let highlight = Color.dyn(0xFBF4E8, 0x2A2318)  // 当前播放行
+
+    /// 播放页固定深色，不随系统变（深色听歌更舒服）
+    static let dark     = Color(hex: 0x0A0C16)
 }
 
 // MARK: - 卡片
@@ -85,15 +115,15 @@ struct ChipView: View {
     var body: some View {
         Text(text)
             .font(.system(size: 12.5, weight: on ? .semibold : .regular))
-            .foregroundColor(on ? .white : Color(hex: 0x5C5C63))
+            .foregroundColor(on ? Color.white : T.chipInk)
             .padding(.horizontal, 13)
             .frame(height: 30)
-            .background(on ? T.navy : Color(hex: 0xEBEBF0))
+            .background(on ? T.navy : T.chipBg)
             .clipShape(Capsule())
     }
 }
 
-// MARK: - 封面
+// MARK: - 封面（纯色块占位 / 指定 URL）
 
 struct CoverArt: View {
     let seed: String
@@ -102,34 +132,15 @@ struct CoverArt: View {
     var radius: CGFloat = 11
     var showNote: Bool = true
 
-    private static let palettes: [[UInt32]] = [
-        [0xC2563F, 0x3E1230], [0x5B3B8C, 0x1E1B45], [0x1E6E8C, 0x0D2A3E],
-        [0x8C6A2E, 0x2A1D0C], [0x17253F, 0x0C1424], [0x3E5F4C, 0x16281E],
-        [0x8A3F46, 0x2A1016], [0x4A4576, 0x201C3A], [0x7B5138, 0x2E1A10],
-        [0x2A3560, 0x0F1428]
-    ]
-
-    private var colors: [Color] {
-        var h = UInt32(2166136261)
-        for u in seed.unicodeScalars {
-            h = (h ^ UInt32(u.value)) &* 16777619
-        }
-        let p = CoverArt.palettes[Int(h % UInt32(CoverArt.palettes.count))]
-        return [Color(hex: p[0]), Color(hex: p[1])]
-    }
-
     var body: some View {
         ZStack {
-            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(colors: CoverPalette.colors(for: seed),
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
 
-            if let s = url, let u = URL(string: s) {
-                AsyncImage(url: u) { phase in
-                    if let img = phase.image {
-                        img.resizable().scaledToFill()
-                    } else {
-                        noteMark
-                    }
-                }
+            if let s = url, s.hasPrefix("http") {
+                CachedImage(url: s)
+                    .frame(width: size, height: size)
+                    .clipped()
             } else if showNote {
                 noteMark
             }

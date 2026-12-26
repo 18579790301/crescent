@@ -247,7 +247,7 @@ final class PlayerEngine: ObservableObject {
 
         Task { [weak self] in
             guard let self else { return }
-            let ref = (c.label == "B 站") ? BiliAPI.referer : nil
+            let ref = c.referer
             do {
                 let local = try await AudioCache.shared.load(c.url, key: track.uid, ext: c.ext, referer: ref)
                 if Task.isCancelled { return }

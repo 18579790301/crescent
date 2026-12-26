@@ -64,7 +64,7 @@ struct SearchView: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 38)
-            .background(Color(hex: 0xEDEDF1))
+            .background(T.field)
             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
 
             Button("取消") { dismiss() }
@@ -95,12 +95,12 @@ struct SearchView: View {
             if searching {
                 HStack(spacing: 6) {
                     ProgressView().scaleEffect(0.7)
-                    Text("正在检索三家音源…")
+                    Text("正在检索五家音源…")
                         .font(.system(size: 12.5))
                         .foregroundColor(T.ink2)
                 }
             } else if didSearch {
-                Text("找到 \(filtered.count) 首原版 · 点一行就播")
+                Text("找到 \(filtered.count) 首 · 点一行就播")
                     .font(.system(size: 12.5))
                     .foregroundColor(T.ink2)
             } else {
@@ -153,7 +153,7 @@ struct SearchView: View {
             player.playAll(filtered, startAt: idx, origin: "搜索：\(keyword)")
         } label: {
             HStack(spacing: 11) {
-                CoverArt(seed: t.seed, url: t.cover, size: 42, radius: 10)
+                TrackCover(track: t, size: 42, radius: 10)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.title)
                         .font(.system(size: 14, weight: isCurrent ? .semibold : .medium))
@@ -170,7 +170,7 @@ struct SearchView: View {
                     .foregroundColor(T.ink2)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
-                    .background(Color(hex: 0xF0F0F5))
+                    .background(T.tagBg)
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 Text(fmtTime(t.duration))
                     .font(.system(size: 11))
@@ -181,7 +181,7 @@ struct SearchView: View {
             .padding(.horizontal, isCurrent ? 8 : 0)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isCurrent ? Color(hex: 0xFBF4E8) : Color.clear)
+                    .fill(isCurrent ? T.highlight : Color.clear)
             )
             .contentShape(Rectangle())
         }
@@ -227,20 +227,38 @@ struct SearchView: View {
         didSearch = true
         focused = false
 
+        // 五家音源一起上：网易云 / 酷我 / 酷狗 / B 站（整首）/ Audius
         async let a = KuwoAPI.search(kw, limit: 30)
         async let b = NetEaseAPI.search(kw, limit: 20)
         async let c = KugouAPI.search(kw, limit: 20)
+        async let d = BiliAPI.tracks(kw, limit: 10)
+        async let e = AudiusAPI.tracks(kw, limit: 6)
 
         var list: [Track] = []
-        list += (try? await a) ?? []
         list += (try? await b) ?? []
+        list += (try? await a) ?? []
         list += (try? await c) ?? []
+        list += (try? await d) ?? []
+        list += (try? await e) ?? []
 
         if Task.isCancelled { return }
 
         // 只留标准原版：试听/伴奏/翻唱/演唱会/春晚/剪辑等一律剔除，同名不同版只留最优一条
         let ranked = SearchFilter.rank(list, query: kw)
-        results = ranked
+
+        // B 站条目最多留 3 条，免得整屏都是视频版
+        var trimmed: [Track] = []
+        var biliCount = 0
+        for item in ranked {
+            if item.source == .bilibili {
+                biliCount += 1
+                if biliCount > 3 { continue }
+            }
+            trimmed.append(item)
+        }
+
+        results = trimmed
         searching = false
+        CoverIndex.shared.prefetch(trimmed, limit: 60)
     }
 }

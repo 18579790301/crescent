@@ -97,7 +97,7 @@ struct PlaylistsView: View {
                 player.playAll(allTracks, startAt: 0, origin: "全部音乐")
             } label: {
                 HStack(spacing: 13) {
-                    CoverArt(seed: "全部音乐", size: 50, radius: 12)
+                    CoverArt(seed: "全部音乐", url: allTracks.first?.cover, size: 50, radius: 12)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("全部音乐")
                             .font(.system(size: 14.5, weight: .semibold))
@@ -129,7 +129,7 @@ struct PlaylistsView: View {
                         .environmentObject(lib)
                 } label: {
                     HStack(spacing: 13) {
-                        CoverArt(seed: pl.name, size: 50, radius: 12)
+                        CoverArt(seed: pl.name, url: pl.tracks.first?.cover, size: 50, radius: 12)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(pl.name == "我喜欢的音乐" ? "我喜欢的音乐" : pl.name)
                                 .font(.system(size: 14.5, weight: .semibold))
@@ -261,7 +261,7 @@ struct PlaylistDetailView: View {
 
     private func row(_ t: Track) -> some View {
         HStack(spacing: 11) {
-            CoverArt(seed: t.seed, url: t.cover, size: 42, radius: 10)
+            TrackCover(track: t, size: 42, radius: 10)
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title)
                     .font(.system(size: 14, weight: .medium))

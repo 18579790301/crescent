@@ -26,7 +26,7 @@ struct RootView: View {
                     .tabItem { Label("我的", systemImage: "person") }
                     .tag(3)
             }
-            .tint(T.navy)
+            .tint(T.accent)
 
             if player.current != nil {
                 MiniPlayer { showPlayer = true }
@@ -85,7 +85,7 @@ struct MiniPlayer: View {
     var body: some View {
         if let t = player.current {
             HStack(spacing: 10) {
-                CoverArt(seed: t.seed, url: t.cover, size: 42, radius: 10)
+                TrackCover(track: t, size: 42, radius: 10)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(t.title)
@@ -108,7 +108,7 @@ struct MiniPlayer: View {
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(Color(hex: 0x2B2B33))
+                            .foregroundColor(T.ink)
                             .frame(width: 26, height: 26)
                     }
                 }
@@ -119,7 +119,7 @@ struct MiniPlayer: View {
                 } label: {
                     Image(systemName: "forward.end.fill")
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(Color(hex: 0x2B2B33))
+                        .foregroundColor(T.ink)
                         .frame(width: 26, height: 26)
                 }
                 .buttonStyle(.plain)

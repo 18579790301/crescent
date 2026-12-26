@@ -11,7 +11,6 @@ struct CrescentApp: App {
             RootView()
                 .environmentObject(player)
                 .environmentObject(lib)
-                .preferredColorScheme(.light)
                 .onAppear {
                     UIApplication.shared.isIdleTimerDisabled = false
                 }

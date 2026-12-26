@@ -38,7 +38,7 @@ struct TrackListSheet: View {
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 38)
-                .background(Color(hex: 0xEDEDF1))
+                .background(T.field)
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
@@ -55,6 +55,7 @@ struct TrackListSheet: View {
                                         .font(.system(size: 12, design: .rounded))
                                         .foregroundColor(T.ink3)
                                         .frame(width: 24, alignment: .trailing)
+                                    TrackCover(track: t, size: 38, radius: 9)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(t.title)
                                             .font(.system(size: 14, weight: .medium))
@@ -71,17 +72,18 @@ struct TrackListSheet: View {
                                         .foregroundColor(T.ink3)
                                 }
                                 .padding(.horizontal, 16)
-                                .padding(.vertical, 9)
+                                .padding(.vertical, 7)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            if idx < list.count - 1 { HLine().padding(.leading, 51) }
+                            if idx < list.count - 1 { HLine().padding(.leading, 75) }
                         }
                     }
                     .padding(.bottom, 30)
                 }
             }
             .background(T.bg.ignoresSafeArea())
+            .onAppear { CoverIndex.shared.prefetch(tracks, limit: 60) }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

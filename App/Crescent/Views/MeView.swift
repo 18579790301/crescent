@@ -135,7 +135,7 @@ struct MeView: View {
             } label: {
                 ZStack {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(Color(hex: 0xF4F4F8))
+                        .fill(T.bgGroup)
                         .frame(height: 38)
                     if clearing {
                         ProgressView().scaleEffect(0.8)
