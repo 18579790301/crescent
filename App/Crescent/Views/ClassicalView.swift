@@ -35,7 +35,10 @@ struct ClassicalView: View {
     private var composers: [ComposerStat] {
         var map: [String: Int] = [:]
         for w in filteredWorks { map[w.composer, default: 0] += 1 }
-        return map.sorted { $0.value > $1.value }.map { ComposerStat(id: $0.key, count: $0.value) }
+        // 数量相同时按名字排序：保证每次重算顺序一致，界面不会跳
+        return map.sorted { a, b in
+            a.value == b.value ? a.key < b.key : a.value > b.value
+        }.map { ComposerStat(id: $0.key, count: $0.value) }
     }
 
     private var todayList: [ClassicalWork] {
@@ -288,12 +291,7 @@ struct ClassicalView: View {
 
     private func loadWorks() {
         guard works.isEmpty else { return }
-        guard let url = Bundle.main.url(forResource: "classical", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let list = try? JSONDecoder().decode([ClassicalWork].self, from: data) else {
-            return
-        }
-        works = list
+        works = ClassicalBank.works
     }
 
     @MainActor
@@ -301,14 +299,13 @@ struct ClassicalView: View {
         guard !list.isEmpty, !resolving else { return }
         resolving = true
         Task {
-            let tracks = await ClassicalResolver.resolve(list)
+            let tracks = await ClassicalResolver.resolve(list, from: startAt)
             resolving = false
             guard !tracks.isEmpty else {
                 lib.toast = "古典曲目取不到：\(String(Net.lastError.prefix(40)))"
                 return
             }
-            let idx = min(startAt, tracks.count - 1)
-            player.playAll(tracks, startAt: idx, origin: "古典")
+            player.playAll(tracks, startAt: 0, origin: "古典")
         }
     }
 }
@@ -325,7 +322,7 @@ struct ComposerWorksView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(Array(works.enumerated()), id: \.element.id) { idx, w in
                     Button {
                         play(at: idx)
@@ -376,13 +373,13 @@ struct ComposerWorksView: View {
         guard !resolving else { return }
         resolving = true
         Task {
-            let tracks = await ClassicalResolver.resolve(works)
+            let tracks = await ClassicalResolver.resolve(works, from: index)
             resolving = false
             guard !tracks.isEmpty else {
                 lib.toast = "这批曲目取不到：\(String(Net.lastError.prefix(40)))"
                 return
             }
-            player.playAll(tracks, startAt: min(index, tracks.count - 1), origin: composer)
+            player.playAll(tracks, startAt: 0, origin: composer)
         }
     }
 }
@@ -390,15 +387,22 @@ struct ComposerWorksView: View {
 // MARK: - 古典曲目解析
 
 enum ClassicalResolver {
-    static func resolve(_ works: [ClassicalWork]) async -> [Track] {
-        await withTaskGroup(of: (Int, Track?).self) { group in
-            for (i, w) in works.enumerated() {
+    /// 只解析从 start 开始的 count 首：曲库上千首时，整批发请求会拖死界面
+    static func resolve(_ works: [ClassicalWork], from start: Int = 0, count: Int = 20) async -> [Track] {
+        guard !works.isEmpty else { return [] }
+        let lo = min(max(start, 0), works.count - 1)
+        let hi = min(works.count, lo + max(count, 1))
+        let slice = Array(works[lo..<hi])
+        return await withTaskGroup(of: (Int, Track?).self) { group in
+            for (i, w) in slice.enumerated() {
                 group.addTask {
-                    guard let list = try? await KuwoAPI.search(w.hint, limit: 5),
-                          let first = list.first else {
+                    var picked = (try? await KuwoAPI.search(w.hint, limit: 5))?.first
+                    if picked == nil {
+                        picked = (try? await NetEaseAPI.search("\(w.title) \(w.composer)", limit: 5))?.first
+                    }
+                    guard var t = picked else {
                         return (i, nil)
                     }
-                    var t = first
                     t.uid = "cl:\(w.id)"
                     t.title = w.title
                     t.artist = w.composer
@@ -414,5 +418,24 @@ enum ClassicalResolver {
             }
             return buf.sorted { $0.0 < $1.0 }.map { $0.1 }
         }
+    }
+}
+
+// MARK: - 本地古典曲库（整库只解码一次）
+
+enum ClassicalBank {
+    static let works: [ClassicalWork] = {
+        guard let url = Bundle.main.url(forResource: "classical", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let list = try? JSONDecoder().decode([ClassicalWork].self, from: data) else {
+            return []
+        }
+        return list
+    }()
+
+    static var count: Int { works.count }
+
+    static var composerCount: Int {
+        Set(works.map { $0.composer }).count
     }
 }

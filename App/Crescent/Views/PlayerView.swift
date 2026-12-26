@@ -190,13 +190,13 @@ struct PlayerView: View {
     // MARK: - 控制
 
     private var controls: some View {
-        HStack {
+        HStack(spacing: 0) {
             Button {
                 player.setShuffle(!player.shuffle)
             } label: {
                 VStack(spacing: 4) {
                     Image(systemName: "shuffle")
-                        .font(.system(size: 17, weight: .medium))
+                        .font(.system(size: 16, weight: .medium))
                         .foregroundColor(player.shuffle ? T.goldSoft : .white.opacity(0.32))
                     Circle()
                         .fill(player.shuffle ? T.goldSoft : .clear)
@@ -205,16 +205,27 @@ struct PlayerView: View {
             }
             .buttonStyle(.plain)
 
-            Spacer()
+            Spacer(minLength: 4)
 
-            Button { player.prev() } label: {
-                Image(systemName: "backward.fill")
-                    .font(.system(size: 24))
-                    .foregroundColor(.white.opacity(0.9))
+            // 快退 15 秒
+            Button { player.seek(to: max(0, player.progress - 15)) } label: {
+                Image(systemName: "gobackward.15")
+                    .font(.system(size: 21, weight: .regular))
+                    .foregroundColor(.white.opacity(0.55))
             }
             .buttonStyle(.plain)
 
-            Spacer()
+            Spacer(minLength: 4)
+
+            // 上一首（三角 + 竖线，标准播放器图标）
+            Button { player.prev() } label: {
+                Image(systemName: "backward.end.fill")
+                    .font(.system(size: 23))
+                    .foregroundColor(.white.opacity(0.92))
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 4)
 
             Button {
                 player.toggle()
@@ -232,21 +243,32 @@ struct PlayerView: View {
             }
             .buttonStyle(.plain)
 
-            Spacer()
+            Spacer(minLength: 4)
 
+            // 下一首（竖线 + 三角）
             Button { player.next() } label: {
-                Image(systemName: "forward.fill")
-                    .font(.system(size: 24))
-                    .foregroundColor(.white.opacity(0.9))
+                Image(systemName: "forward.end.fill")
+                    .font(.system(size: 23))
+                    .foregroundColor(.white.opacity(0.92))
             }
             .buttonStyle(.plain)
 
-            Spacer()
+            Spacer(minLength: 4)
+
+            // 快进 15 秒
+            Button { player.seek(to: min(max(player.duration, 0), player.progress + 15)) } label: {
+                Image(systemName: "goforward.15")
+                    .font(.system(size: 21, weight: .regular))
+                    .foregroundColor(.white.opacity(0.55))
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 4)
 
             Button { player.cycleMode() } label: {
                 VStack(spacing: 4) {
                     Image(systemName: modeIcon)
-                        .font(.system(size: 17, weight: .medium))
+                        .font(.system(size: 16, weight: .medium))
                         .foregroundColor(.white.opacity(0.32))
                     Circle()
                         .fill(player.mode == .order ? .clear : T.goldSoft)
@@ -255,7 +277,7 @@ struct PlayerView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 30)
+        .padding(.horizontal, 18)
         .padding(.top, 22)
     }
 

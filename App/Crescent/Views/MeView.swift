@@ -67,9 +67,12 @@ struct MeView: View {
                 Text("本地用户")
                     .font(.system(size: 19, weight: .bold))
                     .foregroundColor(T.ink)
-                Text("弦月 · 1.0.0 · 无需登录")
+                Text("弦月 1.0.0 · 无需登录")
                     .font(.system(size: 11.5))
                     .foregroundColor(T.ink2)
+                Text("开发者：月亮维修工 · 一个热爱音乐的人")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(T.gold)
             }
             Spacer()
         }
@@ -81,7 +84,7 @@ struct MeView: View {
             divider
             statItem("\(lib.favorites.count)", "收藏")
             divider
-            statItem("3", "播放音源")
+            statItem("4", "播放音源")
         }
         .padding(.vertical, 14)
         .background(T.card)
@@ -254,6 +257,25 @@ struct MeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            HLine()
+
+            Button {
+                info = .developer
+            } label: {
+                HStack {
+                    Text("开发者")
+                        .font(.system(size: 14))
+                        .foregroundColor(T.ink)
+                    Spacer()
+                    Text("月亮维修工")
+                        .font(.system(size: 13))
+                        .foregroundColor(T.ink2)
+                    Text("›").foregroundColor(T.ink3)
+                }
+                .frame(height: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, 14)
         .background(T.card)
@@ -264,10 +286,10 @@ struct MeView: View {
 
     private var about: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("弦月 Crescent")
+            Text("弦月 Crescent · 月亮维修工")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(T.ink2)
-            Text("在线音源来自公开接口，仅供个人试听。古典曲目检索自同一批接口，非官方发行版本。")
+            Text("一个热爱音乐的人做的播放器。在线音源来自公开接口，仅供个人试听。古典曲目检索自同一批接口，非官方发行版本。")
                 .font(.system(size: 10.5))
                 .foregroundColor(T.ink3)
                 .lineSpacing(3)
@@ -280,7 +302,7 @@ struct MeView: View {
 // MARK: - 设置项说明
 
 enum MeInfo: String, Identifiable {
-    case sources, quality, cacheLimit, about
+    case sources, quality, cacheLimit, about, developer
     var id: String { rawValue }
 
     var title: String {
@@ -289,6 +311,7 @@ enum MeInfo: String, Identifiable {
         case .quality:    return "音质偏好"
         case .cacheLimit: return "缓存上限"
         case .about:      return "关于弦月"
+        case .developer:  return "开发者"
         }
     }
 
@@ -296,9 +319,10 @@ enum MeInfo: String, Identifiable {
         switch self {
         case .sources:
             return [
-                ("酷我", "负责实际出声：搜索、榜单、播放直链都走它"),
-                ("网易云", "只贡献搜索结果，播放接口不可用"),
-                ("酷狗", "只贡献搜索结果，播放接口不可用")
+                ("网易云", "主力播放源，免登录直取整首 MP3，基本都从这一路出声"),
+                ("酷我", "搜索、榜单，以及网易云没有的曲子走它的直链"),
+                ("Audius", "国外公开曲库，前两路都找不到时用它兜底"),
+                ("酷狗", "只贡献搜索结果")
             ]
         case .quality:
             return [
@@ -313,8 +337,15 @@ enum MeInfo: String, Identifiable {
         case .about:
             return [
                 ("版本", "1.0.0"),
-                ("内容", "本地曲库 + 在线音源 + 古典专区"),
+                ("内容", "本地曲库 + 在线音源 + 古典专区（\(ClassicalBank.count) 首）"),
                 ("说明", "在线音源来自公开接口，仅供个人试听")
+            ]
+        case .developer:
+            return [
+                ("名字", "月亮维修工"),
+                ("自我介绍", "一个热爱音乐的人。白天修东西，晚上修歌单。"),
+                ("为什么做弦月", "想给自己做一个安静的播放器：不要账号，不塞广告，点开就是完整的一首歌，听得清、放得下。"),
+                ("想说的话", "如果哪首放不出来，那就是我还没修好，跟我说一声。")
             ]
         }
     }

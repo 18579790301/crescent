@@ -9,6 +9,9 @@ struct DiscoverView: View {
     @State private var loadingReco = false
     @State private var busyBang: Int? = nil
     @State private var showSearch = false
+    @State private var listTracks: [Track] = []
+    @State private var listTitle = ""
+    @State private var showList = false
 
     private let bangs: [BangCard] = [
         BangCard(id: 16, title: "热歌榜", subtitle: "每天更新", colors: [0xC2563F, 0x8A2E3C], word: nil),
@@ -39,6 +42,11 @@ struct DiscoverView: View {
             }
             .sheet(isPresented: $showSearch) {
                 SearchView()
+                    .environmentObject(player)
+                    .environmentObject(lib)
+            }
+            .sheet(isPresented: $showList) {
+                TrackListSheet(title: listTitle, tracks: listTracks, origin: listTitle)
                     .environmentObject(player)
                     .environmentObject(lib)
             }
@@ -199,10 +207,10 @@ struct DiscoverView: View {
                     )
                     HStack(spacing: 0) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("古典音乐 · 1,280 首")
+                            Text("古典音乐 · \(ClassicalBank.count) 首")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(.white)
-                            Text("巴赫 / 莫扎特 / 肖邦 / 德彪西")
+                            Text("\(ClassicalBank.composerCount) 位作曲家 · 巴洛克到现代")
                                 .font(.system(size: 11))
                                 .foregroundColor(.white.opacity(0.6))
                         }
@@ -324,8 +332,10 @@ struct DiscoverView: View {
                 lib.toast = "榜单取不到：\(String(Net.lastError.prefix(40)))"
                 return
             }
-            let shuffled = list.shuffled()
-            player.playAll(shuffled, startAt: 0, origin: b.title)
+            // 不再直接随机播：先给出完整列表，可挑某一首，也可以整单随机
+            listTitle = "\(b.title) · \(list.count) 首"
+            listTracks = list
+            showList = true
         }
     }
 }

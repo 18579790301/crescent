@@ -117,7 +117,7 @@ struct MiniPlayer: View {
                 Button {
                     player.next()
                 } label: {
-                    Image(systemName: "forward.fill")
+                    Image(systemName: "forward.end.fill")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundColor(Color(hex: 0x2B2B33))
                         .frame(width: 26, height: 26)

@@ -263,13 +263,19 @@ final class PlayerEngine: ObservableObject {
                     self.isLoading = false
                     self.failStreak = 0
                     let d = it.duration.seconds
-                    if d.isFinite, d > 0 { self.duration = d }
+                    if d.isFinite, d > 0 {
+                        self.duration = d
+                        // 拿到的是试听片段：说明这个音源只给了几十秒，提示用户换一首
+                        if d < 45, track.duration > 90 {
+                            self.errorText = "这首只拿到 \(Int(d)) 秒试听，换一首再试"
+                        }
+                    }
                 }
             }
         }
 
         timeObserver = p.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.4, preferredTimescale: 600),
+            forInterval: CMTime(seconds: 0.2, preferredTimescale: 600),
             queue: .main
         ) { [weak self] time in
             Task { @MainActor in

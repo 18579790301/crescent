@@ -228,6 +228,20 @@ enum NetEaseAPI {
             )
         }
     }
+
+    /// 取播放直链（免登录，返回真实整首 MP3，不含试听广告）
+    static func playURL(songID: String) async throws -> URL {
+        let u = "https://music.163.com/api/song/enhance/player/url?ids=[\(songID)]&br=128000"
+        let root = try await Net.object(u, referer: "https://music.163.com/")
+        guard let data = root["data"] as? [[String: Any]],
+              let first = data.first,
+              let link = first["url"] as? String,
+              link.hasPrefix("http"),
+              let url = URL(string: Net.secure(link)) else {
+            throw NetError.noPlayable
+        }
+        return url
+    }
 }
 
 // MARK: - 酷狗（搜索可用，播放需回退）
@@ -258,32 +272,123 @@ enum KugouAPI {
     }
 }
 
-// MARK: - 统一解析播放地址（换源核心）
+// MARK: - Audius（国外公开曲库，免 key，整首音频）
 
-enum Resolver {
-    /// 解析某首歌的可播地址；非酷我音源先用「歌名 + 歌手」回酷我找同曲
-    static func playURL(for track: Track) async throws -> URL {
-        if track.source == .kuwo {
-            if let url = try? await KuwoAPI.playURL(rid: track.rawID) {
-                return url
-            }
+enum AudiusAPI {
+    private static let host = "https://api.audius.co"
+    private static let app = "Crescent"
+
+    /// 搜索，返回 (id, 曲名, 艺人, 秒数)
+    static func search(_ keyword: String, limit: Int = 10) async throws -> [(id: String, title: String, artist: String, duration: Double)] {
+        let u = "\(host)/v1/tracks/search?query=\(Net.enc(keyword))&app_name=\(app)&limit=\(limit)"
+        let root = try await Net.object(u)
+        guard let list = root["data"] as? [[String: Any]] else {
+            throw NetError.parse("Audius 搜索")
         }
-        // 回退：酷我按歌名+歌手重新检索
-        let queries = [
-            "\(track.title) \(track.artist)",
-            track.title
-        ]
-        for q in queries {
-            guard let list = try? await KuwoAPI.search(q, limit: 8) else { continue }
-            for cand in list where !cand.rawID.isEmpty {
-                if cand.title.contains(track.title) || track.title.contains(cand.title) {
-                    if let url = try? await KuwoAPI.playURL(rid: cand.rawID) {
-                        return url
+        return list.compactMap { item -> (id: String, title: String, artist: String, duration: Double)? in
+            let id = str(item["id"])
+            let title = Net.clean(str(item["title"]))
+            guard !id.isEmpty, !title.isEmpty else { return nil }
+            var artist = ""
+            if let a = item["user"] as? [String: Any] { artist = Net.clean(str(a["name"])) }
+            let dur = Double(str(item["duration"])) ?? 0
+            return (id: id, title: title, artist: artist, duration: dur)
+        }
+    }
+
+    /// 按歌名找一首能播的：返回流地址（服务端 302 到 MP3，播放器会自己跟随）
+    static func playURL(title: String, artist: String) async throws -> URL {
+        guard !title.isEmpty else { throw NetError.noPlayable }
+        let want = title.lowercased().replacingOccurrences(of: " ", with: "")
+        for q in ["\(title) \(artist)", title] {
+            guard let list = try? await search(q, limit: 8), !list.isEmpty else { continue }
+            for c in list {
+                let name = c.title.lowercased().replacingOccurrences(of: " ", with: "")
+                guard !name.isEmpty else { continue }
+                if name.contains(want) || want.contains(name) {
+                    if let u = URL(string: "\(host)/v1/tracks/\(c.id)/stream?app_name=\(app)") {
+                        return u
                     }
                 }
             }
         }
         throw NetError.noPlayable
+    }
+}
+
+// MARK: - 统一解析播放地址（换源核心）
+
+enum Resolver {
+    /// 解析某首歌的可播地址。音源优先级：网易云（整首、无试听广告） → 酷我直链
+    static func playURL(for track: Track) async throws -> URL {
+        // 1. 本身是网易云曲目，直取
+        if track.source == .netease,
+           let u = try? await NetEaseAPI.playURL(songID: track.rawID) {
+            return u
+        }
+
+        let queries = ["\(track.title) \(track.artist)", track.title]
+
+        // 2. 用「歌名 + 歌手」去网易云找同曲：覆盖面最好，也不会返回试听广告
+        for q in queries {
+            guard let list = try? await NetEaseAPI.search(q, limit: 10), !list.isEmpty else { continue }
+            for cand in ranked(list, like: track) {
+                if let u = try? await NetEaseAPI.playURL(songID: cand.rawID) {
+                    return u
+                }
+            }
+        }
+
+        // 3. 回退酷我：先直取原 rid，再按名字重搜
+        if track.source == .kuwo,
+           let u = try? await KuwoAPI.playURL(rid: track.rawID) {
+            return u
+        }
+        for q in queries {
+            guard let list = try? await KuwoAPI.search(q, limit: 8) else { continue }
+            for cand in ranked(list, like: track) where !cand.rawID.isEmpty {
+                if let u = try? await KuwoAPI.playURL(rid: cand.rawID) {
+                    return u
+                }
+            }
+        }
+        // 4. 最后兜底：Audius（国外公开曲库，完整音频）
+        if let u = try? await AudiusAPI.playURL(title: track.title, artist: track.artist) {
+            return u
+        }
+        throw NetError.noPlayable
+    }
+
+    /// 按「歌名吻合 + 歌手吻合 + 时长接近」排序，翻唱/伴奏/Live 往后排
+    private static func ranked(_ list: [Track], like t: Track) -> [Track] {
+        func norm(_ s: String) -> String {
+            s.lowercased()
+                .replacingOccurrences(of: " ", with: "")
+                .replacingOccurrences(of: "《", with: "")
+                .replacingOccurrences(of: "》", with: "")
+        }
+        let want = norm(t.title)
+        let wantArtist = norm(t.artist)
+        let karaoke = ["翻唱", "cover", "伴奏", "remix", "dj", "live", "铃声", "片段", "钢琴版", "纯音乐", "吉他版"]
+
+        func score(_ c: Track) -> Int {
+            var s = 0
+            let name = norm(c.title)
+            if name == want {
+                s += 6
+            } else if name.contains(want) || want.contains(name) {
+                s += 3
+            }
+            let ca = norm(c.artist)
+            if !wantArtist.isEmpty, !ca.isEmpty {
+                if ca.contains(wantArtist) || wantArtist.contains(ca) { s += 4 }
+            }
+            for k in karaoke where name.contains(k) { s -= 3 }
+            if t.duration > 30, c.duration > 30, abs(c.duration - t.duration) < 12 { s += 2 }
+            return s
+        }
+
+        return list.sorted { score($0) > score($1) }
     }
 }
 
