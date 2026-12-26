@@ -25,6 +25,7 @@ workflows:
           ls -la
       - name: Archive unsigned app
         script: |
+          set +e
           cd App
           xcodebuild \
             -project Crescent.xcodeproj \
@@ -37,7 +38,28 @@ workflows:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             ENABLE_BITCODE=NO \
-            archive
+            archive > /tmp/archive.log 2>&1
+          code=$?
+          cd ..
+          if [ "$code" -eq 0 ]; then
+            echo "archive ok"
+            exit 0
+          fi
+          echo "=== compile errors ==="
+          grep -nE "error:" /tmp/archive.log | head -60
+          echo "=== tail ==="
+          tail -30 /tmp/archive.log
+          out=0
+          grep -nE "error:|BUILD FAILED|The following build commands failed|Command .* failed" /tmp/archive.log > "ci-error.log"
+          echo "exit=$code" >> ci-error.log
+          tail -40 /tmp/archive.log >> ci-error.log
+          GIT_TERMINAL_PROMPT=0 git checkout -q -B ci-log >/dev/null 2>&1
+          git add -f ci-error.log >/dev/null 2>&1
+          git -c user.email=ci@crescent.local -c user.name=ci-bot commit -q -m "ci: build error log" >/dev/null 2>&1
+          GIT_TERMINAL_PROMPT=0 git push -f origin ci-log > /tmp/push.log 2>&1
+          echo "push status=$?"
+          tail -5 /tmp/push.log
+          exit $code
       - name: Package into unsigned IPA
         script: |
           cd App/build
