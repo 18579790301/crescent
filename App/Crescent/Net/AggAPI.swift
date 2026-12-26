@@ -51,7 +51,7 @@ enum AggAPI {
     static func search(_ platform: String, _ q: String, limit: Int = 8) async -> [AggItem] {
         guard !q.isEmpty else { return [] }
         let u = "\(base)/api/v1/search?platform=\(platform)&q=\(Net.enc(q))&limit=\(limit)"
-        guard let d = try? await Net.data(u, timeout: 12),
+        guard let d = try? await Net.data(u, timeout: 7),
               let arr = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else {
             return []
         }
@@ -149,7 +149,7 @@ enum AggAPI {
         ]
         let root: [String: Any]
         do {
-            root = try await Net.postJSON("\(base)/api/v1/playbacks", body: body, timeout: 20)
+            root = try await Net.postJSON("\(base)/api/v1/playbacks", body: body, timeout: 8)
         } catch {
             markFail()
             return nil
@@ -163,10 +163,10 @@ enum AggAPI {
         }
 
         var tries = 0
-        while status != "completed" && status != "failed" && !status.isEmpty && tries < 14 {
+        while status != "completed" && status != "failed" && !status.isEmpty && tries < 20 {
             if statusPath.isEmpty { break }
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            guard let st = try? await Net.object("\(base)\(statusPath)", timeout: 15) else { break }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard let st = try? await Net.object("\(base)\(statusPath)", timeout: 6) else { break }
             task = st
             let s = str(st["status"])
             if s.isEmpty { break }

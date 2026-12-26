@@ -736,6 +736,8 @@ enum Resolver {
     }
 
     /// 按「歌名吻合 + 歌手吻合 + 时长接近」排序，翻唱/伴奏/Live 往后排
+    static func rankedPublic(_ list: [Track], like t: Track) -> [Track] { ranked(list, like: t) }
+
     private static func ranked(_ list: [Track], like t: Track) -> [Track] {
         func norm(_ s: String) -> String {
             s.lowercased()

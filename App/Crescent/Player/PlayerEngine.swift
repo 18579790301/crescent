@@ -20,16 +20,28 @@ final class PlayerEngine: ObservableObject {
     @Published var errorText: String?
     @Published private(set) var playOrigin: String = ""
 
+    /// 实际出声的那一路（不是搜索结果来源）
+    @Published private(set) var activeSource: String = ""
+    @Published private(set) var activeKey: Source?
+
+    /// 正在准备下一首，但旧歌还在响
+    @Published private(set) var switching = false
+    @Published private(set) var switchingTitle = ""
+
+    /// 一句短提示：3 秒后自动消失
+    @Published var notice: String?
+
     private var player: AVPlayer?
     private var timeObserver: Any?
     private var endToken: NSObjectProtocol?
-    private var statusObs: NSKeyValueObservation?
     private var loadToken = 0
+    private var feed: SourceFeed?
     private var playedIDs: Set<String> = []
     private var failStreak = 0
-    /// 当前歌的全部可播候选，以及正在用第几个
-    private var candidates: [PlayCandidate] = []
-    private var candIndex = 0
+    private var pendingIndex: Int = -1
+    private var startAt: Double = 0
+    private var prefetched: (uid: String, pick: SourcePick)?
+    private var noticeTask: Task<Void, Never>?
 
     private init() {
         configureAudioSession()
@@ -65,7 +77,8 @@ final class PlayerEngine: ObservableObject {
             index = list.firstIndex(where: { $0.uid == track.uid }) ?? 0
         }
         playedIDs = [track.uid]
-        loadCurrent(autoPlay: true)
+        prefetched = nil
+        go(to: index, userTriggered: true)
     }
 
     func playAll(_ tracks: [Track], startAt: Int = 0, origin: String = "") {
@@ -78,16 +91,19 @@ final class PlayerEngine: ObservableObject {
         let target = tracks[min(startAt, tracks.count - 1)]
         index = list.firstIndex(where: { $0.uid == target.uid }) ?? 0
         playedIDs = [target.uid]
-        loadCurrent(autoPlay: true)
+        prefetched = nil
+        go(to: index, userTriggered: true)
     }
 
+    /// 重连当前这首（保留进度）
     func reload() {
-        loadCurrent(autoPlay: isPlaying || current != nil)
+        guard let t = current else { return }
+        reconnect(t, avoid: Set(activeKey.map { [$0] } ?? []))
     }
 
     func toggle() {
         guard let p = player else {
-            if current != nil { loadCurrent(autoPlay: true) }
+            if current != nil { reconnect(current!, avoid: []) }
             return
         }
         if isPlaying {
@@ -132,9 +148,8 @@ final class PlayerEngine: ObservableObject {
             playedIDs.removeAll()
         }
 
-        index = nextIndex
-        playedIDs.insert(queue[index].uid)
-        loadCurrent(autoPlay: true)
+        playedIDs.insert(queue[nextIndex].uid)
+        go(to: nextIndex, userTriggered: userTriggered)
     }
 
     func prev() {
@@ -145,8 +160,8 @@ final class PlayerEngine: ObservableObject {
         }
         var i = index - 1
         if i < 0 { i = mode == .order ? 0 : queue.count - 1 }
-        index = i
-        loadCurrent(autoPlay: true)
+        playedIDs.insert(queue[i].uid)
+        go(to: i, userTriggered: true)
     }
 
     func seek(to seconds: Double) {
@@ -194,138 +209,184 @@ final class PlayerEngine: ObservableObject {
         queue = list
     }
 
+    /// 手动换源：key 传 nil 表示"随便下一个能出的源"，传具体值表示"就用这家"
+    func switchSource(to key: Source? = nil) {
+        guard let t = current else { return }
+        if let key = key {
+            reconnect(t, only: key)
+        } else {
+            reconnect(t, avoid: Set(activeKey.map { [$0] } ?? []))
+        }
+    }
+
+    /// 音源现状（给音源管理页用）：(音源, 剩余熔断秒数)
+    func sourceHealth() async -> [(Source, Int)] {
+        var out: [(Source, Int)] = []
+        for s in Source.allCases {
+            let r = await SourceHealth.shared.remain(s)
+            out.append((s, r))
+        }
+        return out
+    }
+
     private func stopAtEnd() {
         player?.pause()
         isPlaying = false
     }
 
-    // MARK: - 加载
+    private func showNotice(_ text: String) {
+        notice = text
+        noticeTask?.cancel()
+        noticeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.notice = nil
+        }
+    }
 
-    private func loadCurrent(autoPlay: Bool) {
-        guard index >= 0, index < queue.count else { return }
-        let track = queue[index]
-        current = track
+    // MARK: - 切歌
+
+    /// 切到队列里的第 i 首：旧歌继续响，新的准备好了才换过去
+    private func go(to newIndex: Int, userTriggered: Bool) {
+        guard newIndex >= 0, newIndex < queue.count else { return }
+        let target = queue[newIndex]
+        pendingIndex = newIndex
         loadToken += 1
         let token = loadToken
-        isLoading = true
-        progress = 0
-        duration = track.duration > 0 ? track.duration : 0
-        errorText = nil
-        candidates = []
-        candIndex = 0
+        startAt = 0
 
-        Task { [weak self] in
-            guard let self else { return }
-            let list = await Resolver.candidates(for: track)
-            if Task.isCancelled { return }
-            await MainActor.run {
-                guard token == self.loadToken else { return }
-                guard !list.isEmpty else {
-                    self.isLoading = false
-                    self.errorText = "这首暂时没有能完整播放的音源"
-                    self.autoSkip()
-                    return
-                }
-                self.candidates = list
-                self.playCandidate(0, track: track, autoPlay: autoPlay, token: token)
-            }
-        }
-    }
-
-    /// 依次尝试候选音源：下载失败就换下一个
-    private func playCandidate(_ i: Int, track: Track, autoPlay: Bool, token: Int) {
-        guard token == loadToken else { return }
-        guard i < candidates.count else {
+        let oldAlive = (player != nil) && isPlaying && current != nil
+        if oldAlive {
+            switching = true
+            switchingTitle = target.title
             isLoading = false
-            errorText = "各路音源都只剩试听，先跳过这首"
-            autoSkip()
+        } else {
+            current = target
+            isLoading = true
+            switching = false
+            switchingTitle = ""
+            progress = 0
+            duration = target.duration
+            activeSource = ""
+            activeKey = nil
+        }
+        errorText = nil
+
+        // 预取命中：直接起播，不用再搜
+        if let pre = prefetched, pre.uid == target.uid {
+            prefetched = nil
+            consumeOne(pre.pick, track: target, token: token)
             return
         }
-        candIndex = i
-        let c = candidates[i]
-        isLoading = true
 
+        let f = SourceFeed()
+        feed?.close()
+        feed = f
+        SourceRace.start(f, track: target)
+        consume(f, track: target, token: token)
+    }
+
+    /// 重连：不换歌，只换源，保留进度
+    private func reconnect(_ t: Track, only: Source? = nil, avoid: Set<Source> = []) {
+        loadToken += 1
+        let token = loadToken
+        startAt = progress
+        if player != nil && isPlaying {
+            switching = true
+            switchingTitle = t.title
+            isLoading = false
+        } else {
+            isLoading = true
+        }
+        let f = SourceFeed()
+        feed?.close()
+        feed = f
+        if let only = only {
+            SourceRace.start(f, track: t, only: only)
+            showNotice("正在切到 \(only.label)…")
+        } else {
+            SourceRace.start(f, track: t, avoid: avoid)
+            showNotice("正在换源…")
+        }
+        consume(f, track: t, token: token)
+    }
+
+    private func consume(_ f: SourceFeed, track: Track, token: Int) {
         Task { [weak self] in
             guard let self else { return }
-            let ref = c.referer
-            do {
-                let local = try await AudioCache.shared.load(c.url, key: track.uid, ext: c.ext, referer: ref)
+            for await pick in f.stream {
                 if Task.isCancelled { return }
-                await MainActor.run {
-                    guard token == self.loadToken else { return }
-                    self.startPlayer(url: local, track: track, autoPlay: autoPlay)
-                }
-            } catch {
-                await MainActor.run {
-                    guard token == self.loadToken else { return }
-                    self.playCandidate(i + 1, track: track, autoPlay: autoPlay, token: token)
-                }
+                let done = await self.attempt(pick, track: track, token: token)
+                if done { return }
             }
+            self.exhausted(track: track, token: token)
         }
     }
 
-    /// 这个音源不可用（试听片段 / 解码失败）：删掉这份缓存，换下一个音源
-    private func switchSource(track: Track, reason: String) {
-        isLoading = true
-        errorText = reason
+    private func consumeOne(_ pick: SourcePick, track: Track, token: Int) {
         Task { [weak self] in
             guard let self else { return }
-            await AudioCache.shared.evict(for: track.uid)
-            await MainActor.run {
-                let next = self.candIndex + 1
-                if next < self.candidates.count {
-                    self.playCandidate(next, track: track, autoPlay: true, token: self.loadToken)
-                } else {
-                    self.isLoading = false
-                    self.errorText = "这首的各路音源都不给完整版，换一首吧"
-                    self.autoSkip()
-                }
-            }
+            let done = await self.attempt(pick, track: track, token: token)
+            if !done { self.exhausted(track: track, token: token) }
         }
     }
 
-    private func startPlayer(url: URL, track: Track, autoPlay: Bool) {
+    /// 试着用这条地址起播：先读时长确认真是整首，再交给播放器
+    private func attempt(_ pick: SourcePick, track: Track, token: Int) async -> Bool {
+        guard token == loadToken else { return false }
+
+        let item = makeItem(pick)
+        let asset = item.asset
+
+        let loaded = try? await asset.load(.duration)
+        guard let cm = loaded, cm.isNumeric else {
+            await SourceHealth.shared.fail(pick.key)
+            return false
+        }
+        let secs = cm.seconds
+        guard secs.isFinite, secs > 1 else {
+            await SourceHealth.shared.fail(pick.key)
+            return false
+        }
+        // 只给一段试听：判这个源不灵，继续下一个
+        if secs < 45 && track.duration > 90 {
+            await SourceHealth.shared.fail(pick.key)
+            return false
+        }
+        if token != loadToken { return false }
+
+        await SourceHealth.shared.ok(pick.key)
+        commit(item: item, seconds: secs, pick: pick, track: track)
+        return true
+    }
+
+    private func makeItem(_ pick: SourcePick) -> AVPlayerItem {
+        var headers: [String: String] = ["User-Agent": Net.mobileUA]
+        if let r = pick.referer, !r.isEmpty { headers["Referer"] = r }
+        let asset = AVURLAsset(url: pick.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        return AVPlayerItem(asset: asset)
+    }
+
+    /// 真正确认可以播了，才把播放器换掉
+    private func commit(item: AVPlayerItem, seconds: Double, pick: SourcePick, track: Track) {
         stopPlayer()
 
-        // 每次播放前重新激活会话：被来电或其他 App 抢占后不会静默无声
         do {
             let s = AVAudioSession.sharedInstance()
             try s.setCategory(.playback, mode: .default,
                               options: [.allowAirPlay, .allowBluetoothA2DP, .allowBluetooth])
             try s.setActive(true)
         } catch {
-            // 激活失败也继续尝试前台播放
+            // 激活失败也继续尝试
         }
 
-        let item = AVPlayerItem(url: url)
         let p = AVPlayer(playerItem: item)
         p.automaticallyWaitsToMinimizeStalling = true
         p.volume = 1.0
         player = p
 
-        statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
-            Task { @MainActor in
-                guard let self else { return }
-                if it.status == .failed {
-                    self.isLoading = false
-                    self.switchSource(track: track, reason: "这个音源播不了，正在换源…")
-                } else if it.status == .readyToPlay {
-                    self.isLoading = false
-                    self.failStreak = 0
-                    let d = it.duration.seconds
-                    if d.isFinite, d > 0 {
-                        self.duration = d
-                        // 只给了几十秒：这不是整首歌，直接换下一个音源
-                        if d < 45, track.duration > 90 {
-                            self.switchSource(track: track, reason: "这个音源只给了一段试听，正在换源…")
-                        }
-                    }
-                }
-            }
-        }
-
         timeObserver = p.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.2, preferredTimescale: 600),
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
             queue: .main
         ) { [weak self] time in
             Task { @MainActor in
@@ -345,27 +406,64 @@ final class PlayerEngine: ObservableObject {
             Task { @MainActor in self?.next(userTriggered: false) }
         }
 
-        if autoPlay {
-            p.play()
-            isPlaying = true
+        let resume = startAt
+        if resume > 1 {
+            p.seek(to: CMTime(seconds: resume, preferredTimescale: 600))
+        } else {
+            progress = 0
         }
+
+        p.play()
+
+        current = track
+        if pendingIndex >= 0 { index = pendingIndex; pendingIndex = -1 }
+        duration = seconds > 0 ? seconds : track.duration
+        isPlaying = true
+        isLoading = false
+        switching = false
+        switchingTitle = ""
+        activeSource = pick.display
+        activeKey = pick.key
+        failStreak = 0
+        startAt = 0
         updateNowPlaying()
 
-        // 看门狗：12 秒还没真正出声就给出明确原因，避免静默卡在 0:00
-        let watch = loadToken
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 12_000_000_000)
-            guard let self, watch == self.loadToken, let pl = self.player else { return }
-            guard pl.timeControlStatus != .playing else { return }
-            self.isPlaying = false
-            if let e = pl.currentItem?.error {
-                self.errorText = "播放失败：\(e.localizedDescription)"
-            } else if pl.currentItem?.status == .readyToPlay {
-                self.errorText = "音频已就绪但没有出声，检查媒体音量和静音开关"
-            } else {
-                self.errorText = "音频加载超时，换个音源或检查网络"
-            }
+        showNotice("正在播放 · \(pick.display)")
+        prefetchNext()
+    }
+
+    // MARK: - 预取
+
+    private func prefetchNext() {
+        guard queue.count > 1, let cur = current else { return }
+        var ni = index + 1
+        if shuffle {
+            let remaining = queue.enumerated().filter { !playedIDs.contains($0.element.uid) }.map { $0.offset }
+            ni = remaining.first ?? index
+        } else if ni >= queue.count {
+            guard mode != .order else { return }
+            ni = 0
         }
+        guard ni >= 0, ni < queue.count else { return }
+        let target = queue[ni]
+        guard target.uid != cur.uid else { return }
+        if let pre = prefetched, pre.uid == target.uid { return }
+
+        Task.detached(priority: .utility) { [weak self] in
+            guard let pick = await SourceRace.prefetch(target) else { return }
+            await MainActor.run { self?.prefetched = (target.uid, pick) }
+        }
+    }
+
+    // MARK: - 全军覆没
+
+    private func exhausted(track: Track, token: Int) {
+        guard token == loadToken else { return }
+        isLoading = false
+        switching = false
+        switchingTitle = ""
+        errorText = "这首的各路音源都没给整首"
+        autoSkip()
     }
 
     private func autoSkip() {
@@ -374,12 +472,15 @@ final class PlayerEngine: ObservableObject {
             failStreak = 0
             player?.pause()
             isPlaying = false
-            errorText = "连续几首都播不出来，检查一下网络，或者换个音源再试"
+            errorText = "连着三首都取不到，先停一下。等会儿再试，或者去我的—音源管理里看看哪家在冷却"
             return
         }
-        if queue.count > 1 {
-            next(userTriggered: true)
-        }
+        guard queue.count > 1 else { return }
+        var ni = index + 1
+        if ni >= queue.count { ni = mode == .order ? index : 0 }
+        guard ni != index else { return }
+        showNotice("这首取不到，已跳到下一首")
+        go(to: ni, userTriggered: false)
     }
 
     private func stopPlayer() {
@@ -391,7 +492,6 @@ final class PlayerEngine: ObservableObject {
             NotificationCenter.default.removeObserver(e)
         }
         endToken = nil
-        statusObs = nil
         player?.pause()
         player = nil
     }

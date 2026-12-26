@@ -10,6 +10,8 @@ struct PlayerView: View {
     @State private var showPicker = false
     @State private var showQueue = false
     @State private var showLyrics = false
+    @State private var showSources = false
+    @State private var health: [(Source, Int)] = []
     @State private var lyricLines: [LyricLine] = []
     @State private var lyricLoading = false
     @State private var lyricTried = false
@@ -40,10 +42,23 @@ struct PlayerView: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            if let n = player.notice {
+                Text(n)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.white.opacity(0.9))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.black.opacity(0.35)))
+                    .padding(.top, 52)
+                    .transition(.opacity)
+            }
+        }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showPicker) { pickerSheet }
         .sheet(isPresented: $showQueue) { queueSheet }
         .sheet(isPresented: $showLyrics) { lyricsSheet }
+        .sheet(isPresented: $showSources) { sourceSheet }
         .onChange(of: player.current?.uid) { _ in
             lyricLines = []
             lyricTried = false
@@ -128,21 +143,19 @@ struct PlayerView: View {
 
     private func mainContent(_ track: Track) -> some View {
         VStack(spacing: 0) {
+            if player.switching {
+                switchBanner
+                    .padding(.top, 6)
+            }
+
             Spacer(minLength: 8)
 
-            ZStack(alignment: .bottomTrailing) {
-                TrackCover(track: track, size: 296, radius: 22)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .stroke(Color.white.opacity(0.1), lineWidth: 0.8)
-                    )
-                    .shadow(color: .black.opacity(0.5), radius: 30, x: 0, y: 20)
-                if player.isLoading {
-                    ProgressView()
-                        .tint(.white)
-                        .padding(12)
-                }
-            }
+            TrackCover(track: track, size: 296, radius: 22)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .stroke(Color.white.opacity(0.1), lineWidth: 0.8)
+                )
+                .shadow(color: .black.opacity(0.5), radius: 30, x: 0, y: 20)
 
             Spacer(minLength: 16)
 
@@ -152,12 +165,17 @@ struct PlayerView: View {
                         .font(.system(size: 21, weight: .bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .minimumScaleFactor(0.8)
                     Text(subtitle(track))
                         .font(.system(size: 12.5))
                         .foregroundColor(.white.opacity(0.5))
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .minimumScaleFactor(0.85)
                 }
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
                 Button {
                     lib.toggleFavorite(track)
                 } label: {
@@ -166,6 +184,7 @@ struct PlayerView: View {
                         .foregroundColor(lib.isFavorite(track) ? T.goldSoft : .white.opacity(0.4))
                 }
                 .buttonStyle(.plain)
+                .fixedSize()
             }
             .padding(.horizontal, 26)
             .padding(.top, 22)
@@ -182,8 +201,27 @@ struct PlayerView: View {
         var parts: [String] = []
         if !t.artist.isEmpty { parts.append(t.artist) }
         if !t.album.isEmpty { parts.append(t.album) }
-        parts.append(t.source.label)
+        // 这里显示"真实出声的那一路"，不是搜索结果来自哪个源
+        parts.append(player.activeSource.isEmpty ? t.source.label : player.activeSource)
         return parts.joined(separator: " · ")
+    }
+
+    /// 切歌时旧歌还在响，给一条明确提示
+    private var switchBanner: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .tint(.white)
+                .scaleEffect(0.75)
+            Text("正在切换… \(player.switchingTitle)")
+                .font(.system(size: 12))
+                .foregroundColor(.white.opacity(0.82))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(Capsule().fill(Color.white.opacity(0.12)))
+        .padding(.horizontal, 24)
     }
 
     // MARK: - 进度
@@ -327,15 +365,13 @@ struct PlayerView: View {
     private func bottomBar(_ track: Track) -> some View {
         HStack {
             barItem("plus.circle", "加入歌单") { showPicker = true }
-            barItem("arrow.triangle.2.circlepath", "换源") {
-                player.reload()
-                lib.toast = "正在重新连接音源"
-            }
+            barItem("arrow.triangle.2.circlepath", "换源") { showSources = true }
             barItem("list.bullet", "播放队列") { showQueue = true }
             barItem("text.quote", "歌词") { showLyrics = true }
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 30)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+        .padding(.top, 26)
     }
 
     private func barItem(_ icon: String, _ text: String, action: @escaping () -> Void) -> some View {
@@ -349,6 +385,89 @@ struct PlayerView: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - 换源
+
+    private var sourceSheet: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(Source.allCases) { s in
+                        Button {
+                            player.switchSource(to: s)
+                            showSources = false
+                        } label: {
+                            sourceRow(s)
+                        }
+                    }
+                } header: {
+                    Text("点一家就用它。打勾的是现在正出声的那一路")
+                }
+                Section {
+                    Button("自动挑最快的一路") {
+                        player.switchSource(to: nil)
+                        showSources = false
+                    }
+                    Button("重新搜索这首") {
+                        player.reload()
+                        showSources = false
+                    }
+                }
+            }
+            .navigationTitle("换源")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") { showSources = false }
+                }
+            }
+            .task { health = await player.sourceHealth() }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func sourceRow(_ s: Source) -> some View {
+        let cooling = health.first(where: { $0.0 == s })?.1 ?? 0
+        let isCurrent = player.activeKey == s
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(s.label)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(T.ink)
+                Text(roleText(s))
+                    .font(.system(size: 11.5))
+                    .foregroundColor(T.ink2)
+                    .lineLimit(1)
+            }
+            Spacer()
+            if cooling > 0 {
+                Text("冷却中 \(cooling / 60 + 1) 分")
+                    .font(.system(size: 11))
+                    .foregroundColor(.orange)
+            } else if s == .kugou {
+                Text("仅搜索")
+                    .font(.system(size: 11))
+                    .foregroundColor(T.ink3)
+            }
+            if isCurrent {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundColor(T.gold)
+            }
+        }
+    }
+
+    private func roleText(_ s: Source) -> String {
+        switch s {
+        case .qq: return "320k 整首 · 主力"
+        case .netease: return "整首 · 备用主力"
+        case .bilibili: return "184k 整首 · 覆盖面最广"
+        case .kuwo: return "兜底 · 偶尔有广告"
+        case .audius: return "国外公开曲库"
+        case .apple: return "整首 · 外文曲库"
+        case .ytm: return "整首 · 外文曲库"
+        case .kugou: return "只贡献搜索结果，不参与播放"
+        }
     }
 
     // MARK: - 歌单选择

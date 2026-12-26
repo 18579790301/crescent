@@ -67,7 +67,7 @@ struct MeView: View {
                 Text("本地用户")
                     .font(.system(size: 19, weight: .bold))
                     .foregroundColor(T.ink)
-                Text("弦月 1.0.0 · 无需登录")
+                Text("弦月 7.0.0 · 无需登录")
                     .font(.system(size: 11.5))
                     .foregroundColor(T.ink2)
                 Text("开发者：月亮维修工 · 一个热爱音乐的人")
@@ -84,7 +84,7 @@ struct MeView: View {
             divider
             statItem("\(lib.favorites.count)", "收藏")
             divider
-            statItem("4", "播放音源")
+            statItem("\(Source.allCases.filter { $0 != .kugou }.count)", "播放音源")
         }
         .padding(.vertical, 14)
         .background(T.card)
@@ -168,7 +168,7 @@ struct MeView: View {
                         .font(.system(size: 14))
                         .foregroundColor(T.ink)
                     Spacer()
-                    Text("酷我 / 网易云 / 酷狗")
+                    Text("QQ / 网易云 / B 站 等 7 家")
                         .font(.system(size: 13))
                         .foregroundColor(T.ink2)
                     Text("›").foregroundColor(T.ink3)
@@ -318,12 +318,7 @@ enum MeInfo: String, Identifiable {
     var rows: [(String, String)] {
         switch self {
         case .sources:
-            return [
-                ("网易云", "主力播放源，免登录直取整首 MP3，基本都从这一路出声"),
-                ("酷我", "搜索、榜单，以及网易云没有的曲子走它的直链"),
-                ("Audius", "国外公开曲库，前两路都找不到时用它兜底"),
-                ("酷狗", "只贡献搜索结果")
-            ]
+            return []
         case .quality:
             return [
                 ("当前", "标准 MP3（约 128 kbps）"),
@@ -336,7 +331,7 @@ enum MeInfo: String, Identifiable {
             ]
         case .about:
             return [
-                ("版本", "1.0.0"),
+                ("版本", "7.0.0（build 7）"),
                 ("内容", "本地曲库 + 在线音源 + 古典专区（\(ClassicalBank.count) 首）"),
                 ("说明", "在线音源来自公开接口，仅供个人试听")
             ]
@@ -360,6 +355,9 @@ struct MeInfoSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if info == .sources {
+                        sourceStatusList
+                    }
                     ForEach(Array(info.rows.enumerated()), id: \.offset) { _, row in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(row.0)
@@ -400,7 +398,65 @@ struct MeInfoSheet: View {
                         .foregroundColor(T.blue)
                 }
             }
-            .task { await lib.refreshCacheSize() }
+            .task {
+                await lib.refreshCacheSize()
+                health = await PlayerEngine.shared.sourceHealth()
+            }
+        }
+    }
+
+    @State private var health: [(Source, Int)] = []
+
+    private var sourceStatusList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Source.allCases) { s in
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(s.label)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(T.ink)
+                            if cooling(s) > 0 {
+                                Text("临时不可用")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.orange)
+                            } else if s == .kugou {
+                                Text("仅搜索")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(T.ink3)
+                            }
+                        }
+                        Text(sourceNote(s, cooling: cooling(s)))
+                            .font(.system(size: 12))
+                            .foregroundColor(T.ink2)
+                            .lineSpacing(2)
+                    }
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
+                HLine()
+            }
+        }
+    }
+
+    private func cooling(_ s: Source) -> Int {
+        health.first(where: { $0.0 == s })?.1 ?? 0
+    }
+
+    private func sourceNote(_ s: Source, cooling: Int) -> String {
+        if cooling > 0 {
+            return "连续取流失败，已暂停 \(cooling / 60 + 1) 分钟后再试；成功一首就会立刻恢复"
+        }
+        switch s {
+        case .qq: return "整首 320k，主力。带上版权歌基本都从这一路出声"
+        case .netease: return "整首，备用主力。VIP 曲只给 45 秒的会自动跳过"
+        case .bilibili: return "整首音轨，覆盖面最广，音质 184k"
+        case .kuwo: return "兜底源，偶尔会在开头插一段广告"
+        case .audius: return "国外公开曲库，冷门和中古曲子靠它"
+        case .apple: return "整首，外文与古典曲目补位"
+        case .ytm: return "整首，外文与冷门曲目补位"
+        case .kugou: return "只贡献搜索结果，不参与播放"
         }
     }
 }
