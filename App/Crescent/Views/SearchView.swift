@@ -95,7 +95,7 @@ struct SearchView: View {
             if searching {
                 HStack(spacing: 6) {
                     ProgressView().scaleEffect(0.7)
-                    Text("正在检索五家音源…")
+                    Text("正在检索八家音源…")
                         .font(.system(size: 12.5))
                         .foregroundColor(T.ink2)
                 }
@@ -172,7 +172,7 @@ struct SearchView: View {
                     .padding(.vertical, 3)
                     .background(T.tagBg)
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                Text(fmtTime(t.duration))
+                Text(t.duration > 0 ? fmtTime(t.duration) : "—")
                     .font(.system(size: 11))
                     .foregroundColor(T.ink3)
                     .frame(width: 34, alignment: .trailing)
@@ -227,17 +227,19 @@ struct SearchView: View {
         didSearch = true
         focused = false
 
-        // 五家音源一起上：网易云 / 酷我 / 酷狗 / B 站（整首）/ Audius
+        // 各家音源一起上：聚合通道（QQ / Apple / YouTube）+ 网易云 / 酷我 / 酷狗 / B 站 / Audius
         async let a = KuwoAPI.search(kw, limit: 30)
         async let b = NetEaseAPI.search(kw, limit: 20)
         async let c = KugouAPI.search(kw, limit: 20)
         async let d = BiliAPI.tracks(kw, limit: 10)
         async let e = AudiusAPI.tracks(kw, limit: 6)
+        async let f = AggAPI.tracks(kw, limit: 5)
 
         var list: [Track] = []
         list += (try? await b) ?? []
         list += (try? await a) ?? []
         list += (try? await c) ?? []
+        list += await f
         list += (try? await d) ?? []
         list += (try? await e) ?? []
 

@@ -46,6 +46,8 @@ final class ImageStore {
         if url.contains("hdslb.com") || url.contains("bilibili") { return "https://www.bilibili.com/" }
         if url.contains("126.net") || url.contains("music.163") { return "https://music.163.com/" }
         if url.contains("kuwo.cn") { return "https://www.kuwo.cn/" }
+        if url.contains("kugou.com") { return "https://www.kugou.com/" }
+        if url.contains("y.qq.com") || url.contains("qqmusic") { return "https://y.qq.com/" }
         return nil
     }
 
@@ -76,6 +78,13 @@ final class ImageStore {
     func image(_ url: String) async -> UIImage? {
         if let hit = cached(url) { return hit }
         return await fetch(url)
+    }
+
+    /// 只量尺寸（判断是不是正方形、够不够清晰）
+    func probe(_ url: String) async -> CGSize? {
+        if let hit = cached(url) { return hit.size }
+        guard let img = await fetch(url) else { return nil }
+        return img.size
     }
 }
 
@@ -110,8 +119,9 @@ struct CachedImage: View {
 
 // MARK: - 封面索引：给每首歌找一张真封面
 
-/// 多源封面链：曲目自带 → 网易云专辑图 → iTunes 专辑图 → B 站视频封面
-/// 结果按 uid 缓存在 @Published 里，所有列表共用：拉到一次，全 App 都显示
+/// 多源封面链，一次拿好几张候选再**比对**，只留最像专辑封面的那张：
+/// 曲目自带 → 聚合通道(QQ/Apple) → 网易云专辑图 → iTunes → B 站视频图(最低，须过方形校验)
+/// 结果是 @Published，全 App 共用：拉到一次，各处都显示。
 final class CoverIndex: ObservableObject {
     static let shared = CoverIndex()
 
@@ -119,11 +129,15 @@ final class CoverIndex: ObservableObject {
 
     private var busy = Set<String>()
     private var missed = Set<String>()
+    /// 同时在跑的封面比对，最多 4 个，别把网络和 CPU 挤爆
+    private var active = 0
 
-    /// 已经知道的封面地址（自带或已解析）
+    /// 界面立刻能用的封面（还没比对完时先顶一下）
     func url(for track: Track) -> String? {
         if let u = urls[track.uid], u.hasPrefix("http") { return u }
-        if let c = track.cover, c.hasPrefix("http") { return CoverIndex.sized(c) }
+        // B 站给的是视频缩略图，不能当专辑封面，等比对结果
+        if track.source == .bilibili { return nil }
+        if let c = CoverIndex.fullCover(track.cover) { return c }
         return nil
     }
 
@@ -135,52 +149,110 @@ final class CoverIndex: ObservableObject {
         }
         let uid = track.uid
         if urls[uid] != nil || busy.contains(uid) || missed.contains(uid) { return }
-        if let c = track.cover, c.hasPrefix("http") {
-            urls[uid] = CoverIndex.sized(c)
+
+        // 已经是正经平台的专辑图（网易云 / Apple），就没必要再满世界比对
+        if let c = CoverIndex.fullCover(track.cover),
+           c.contains("126.net") || c.contains("mzstatic") || c.contains("y.qq.com") || c.contains("qqmusic") {
+            urls[uid] = c
             return
         }
+
+        // 同时在跑的比对太多了：先放过，等界面滚回来再排
+        if active >= 4 { return }
+
+        active += 1
         busy.insert(uid)
         Task { [weak self] in
             let found = await CoverIndex.resolve(track)
             await MainActor.run {
                 guard let self else { return }
+                self.active -= 1
                 self.busy.remove(uid)
-                if let found { self.urls[uid] = found } else { self.missed.insert(uid) }
+                if let found {
+                    self.urls[uid] = found
+                } else if track.source != .bilibili, let c = CoverIndex.fullCover(track.cover) {
+                    self.urls[uid] = c
+                } else {
+                    self.missed.insert(uid)
+                }
             }
         }
     }
 
     /// 给一整批曲目排队找封面（列表级预热）
-    func prefetch(_ tracks: [Track], limit: Int = 40) {
+    func prefetch(_ tracks: [Track], limit: Int = 16) {
         for t in tracks.prefix(limit) { request(t) }
     }
 
     // MARK: - 解析链
 
     static func resolve(_ t: Track) async -> String? {
-        let title = t.title
-        let artist = t.artist
+        var cands: [(url: String, weight: Double)] = []
 
-        // 1. 网易云：中文流行最准
-        if let list = try? await NetEaseAPI.search("\(title) \(artist)", limit: 8), !list.isEmpty {
-            let want = norm(title)
-            if let hit = list.first(where: { norm($0.title) == want && ($0.cover ?? "").hasPrefix("http") }),
-               let c = hit.cover {
-                return sized(c)
+        // 曲目自带（酷我这类给的是相对路径，先补全）
+        if let c = fullCover(t.cover) { cands.append((c, 55)) }
+
+        // 聚合通道自己的专辑封面：QQ 的最准
+        if t.source == .qq {
+            cands.append((AggAPI.coverURL(platform: "tencent", id: t.rawID), 88))
+        }
+
+        // 网易云专辑图（中文流行命中率高）
+        if let list = try? await NetEaseAPI.search("\(t.title) \(t.artist)", limit: 8), !list.isEmpty {
+            let want = norm(t.title)
+            let hits = list.filter { h in
+                let n = norm(h.title)
+                return !n.isEmpty && (n == want || n.contains(want))
             }
-            if let hit = list.first(where: { norm($0.title).contains(want) && ($0.cover ?? "").hasPrefix("http") }),
-               let c = hit.cover {
-                return sized(c)
+            for h in hits.prefix(2) {
+                if let c = fullCover(h.cover) { cands.append((sized(c, 600), 76)) }
             }
         }
 
-        // 2. iTunes：国外曲库、冷门歌的专辑图
-        if let c = await itunesArt(title: title, artist: artist) { return c }
+        // 聚合通道按名字再搜一遍：QQ 封面 + 它的封面图
+        if AggAPI.usable {
+            let hits = await AggAPI.search("tencent", "\(t.title) \(t.artist)", limit: 6)
+            if let pick = AggAPI.best(hits, title: t.title, artist: t.artist) {
+                cands.append((AggAPI.coverURL(platform: "tencent", id: pick.id), 85))
+                if let c = fullCover(pick.cover) { cands.append((c, 70)) }
+            }
+        }
 
-        // 3. B 站视频封面兜底
-        if let c = await biliArt(title: title, artist: artist) { return c }
+        // iTunes / Apple 图库
+        if let c = await itunesArt(title: t.title, artist: t.artist) { cands.append((c, 72)) }
 
-        return nil
+        // B 站视频图：最后才考虑（它的方图也常是封面截图，靠校验兜着）
+        if let c = await biliArt(title: t.title, artist: t.artist) { cands.append((c, 18)) }
+
+        return await pickBest(cands)
+    }
+
+    /// 把候选图逐张下载量尺寸：方形、够清晰的才算，取加权分最高的
+    private static func pickBest(_ cands: [(url: String, weight: Double)]) async -> String? {
+        var seen = Set<String>()
+        var queue: [(url: String, weight: Double)] = []
+        for c in cands {
+            let u = c.url.trimmingCharacters(in: .whitespaces)
+            guard u.hasPrefix("http") else { continue }
+            if seen.insert(u).inserted { queue.append((u, c.weight)) }
+        }
+        guard !queue.isEmpty else { return nil }
+
+        var best: (url: String, score: Double)? = nil
+        for c in queue.prefix(5) {
+            guard let size = await ImageStore.shared.probe(c.url) else { continue }
+            let w = size.width, h = size.height
+            let px = min(w, h)
+            guard px >= 180 else { continue }                 // 太小，放大也是糊的
+            let ar = w / max(h, 1)
+            guard ar > 0.82, ar < 1.22 else { continue }      // 非方形基本是横幅/视频封面
+            var score = c.weight
+            score += min(Double(px) / 100.0, 8)
+            score -= abs(ar - 1) * 25
+            if let b = best, b.score >= score { continue }
+            best = (c.url, score)
+        }
+        return best?.url
     }
 
     private static func norm(_ s: String) -> String {
@@ -191,8 +263,22 @@ final class CoverIndex: ObservableObject {
             .replacingOccurrences(of: "》", with: "")
     }
 
+    /// 各家返回的"半截地址"补全：酷我给的是 120/s4s62/73/xxxx.jpg 这种相对路径
+    static func fullCover(_ raw: String?) -> String? {
+        guard var s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty, s != "<nil>" else {
+            return nil
+        }
+        if s.hasPrefix("//") { s = "https:" + s }
+        if s.hasPrefix("http") { return Net.secure(s) }
+        let low = s.lowercased()
+        guard low.hasSuffix(".jpg") || low.hasSuffix(".jpeg") || low.hasSuffix(".png") || low.hasSuffix(".webp") else {
+            return nil
+        }
+        return "https://img1.kuwo.cn/star/albumcover/" + s
+    }
+
     /// 网易云图片带尺寸参数，省流量也更快
-    static func sized(_ url: String, _ px: Int = 500) -> String {
+    static func sized(_ url: String, _ px: Int = 600) -> String {
         var u = Net.secure(url)
         guard u.contains("126.net") else { return u }
         if u.contains("?") { return u }
@@ -229,6 +315,7 @@ final class CoverIndex: ObservableObject {
         return nil
     }
 
+    /// B 站视频图：只当"万不得已"，能不能用还要过 pickBest 的方形校验
     private static func biliArt(title: String, artist: String) async -> String? {
         guard let list = try? await BiliAPI.search("\(title) \(artist)", limit: 6),
               let first = list.first else { return nil }

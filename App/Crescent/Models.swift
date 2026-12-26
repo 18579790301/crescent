@@ -3,7 +3,7 @@ import Foundation
 // MARK: - 音源
 
 enum Source: String, Codable, CaseIterable, Identifiable {
-    case netease, bilibili, kuwo, audius, kugou
+    case netease, bilibili, kuwo, audius, kugou, qq, apple, ytm
 
     var id: String { rawValue }
 
@@ -14,13 +14,16 @@ enum Source: String, Codable, CaseIterable, Identifiable {
         case .kuwo: return "酷我"
         case .audius: return "Audius"
         case .kugou: return "酷狗"
+        case .qq: return "QQ 音乐"
+        case .apple: return "Apple"
+        case .ytm: return "YouTube"
         }
     }
 
     /// 这一源是不是"保证整首"的源
     var fullTrack: Bool {
         switch self {
-        case .netease, .bilibili, .audius: return true
+        case .netease, .bilibili, .audius, .qq, .apple, .ytm: return true
         case .kuwo, .kugou: return false
         }
     }

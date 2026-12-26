@@ -78,19 +78,49 @@ enum Net {
         }
     }
 
-    static func text(_ urlString: String, referer: String? = nil) async throws -> String {
-        let d = try await data(urlString, referer: referer)
+    static func text(_ urlString: String, referer: String? = nil, timeout: Double = 15) async throws -> String {
+        let d = try await data(urlString, referer: referer, timeout: timeout)
         return String(data: d, encoding: .utf8)
             ?? String(data: d, encoding: .isoLatin1)
             ?? ""
     }
 
-    static func object(_ urlString: String, referer: String? = nil) async throws -> [String: Any] {
-        let d = try await data(urlString, referer: referer)
+    static func object(_ urlString: String, referer: String? = nil, timeout: Double = 15) async throws -> [String: Any] {
+        let d = try await data(urlString, referer: referer, timeout: timeout)
         guard let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
             throw NetError.parse("不是合法 JSON")
         }
         return o
+    }
+
+    /// POST JSON（聚合接口建任务用）
+    static func postJSON(_ urlString: String, body: [String: Any], timeout: Double = 20) async throws -> [String: Any] {
+        guard let url = URL(string: secure(urlString)) else { throw NetError.badURL(urlString) }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = timeout
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(mobileUA, forHTTPHeaderField: "User-Agent")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        do {
+            let (data, resp) = try await session.data(for: req)
+            if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
+                let msg = "\(url.host ?? "") HTTP \(http.statusCode)"
+                lastError = msg
+                throw NetError.badURL(msg)
+            }
+            guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw NetError.parse("POST 返回不是 JSON")
+            }
+            return o
+        } catch let e as NetError {
+            throw e
+        } catch {
+            let ns = error as NSError
+            let msg = "\(url.host ?? "") \(ns.code) \(ns.localizedDescription)"
+            lastError = msg
+            throw NetError.transport(msg)
+        }
     }
 
     /// 清理 HTML 实体
@@ -603,9 +633,38 @@ enum Resolver {
             }
         case .kugou:
             break
+        case .qq:
+            if AggAPI.usable,
+               let r = await AggAPI.playURL(platform: "tencent", id: track.rawID,
+                                            query: "\(track.title) \(track.artist)") {
+                out.append(PlayCandidate(url: r.url, ext: r.ext, label: "QQ 音乐"))
+            }
+        case .apple:
+            if AggAPI.usable,
+               let r = await AggAPI.playURL(platform: "applemusic", id: track.rawID, query: track.title) {
+                out.append(PlayCandidate(url: r.url, ext: r.ext, label: "Apple Music"))
+            }
+        case .ytm:
+            if AggAPI.usable,
+               let r = await AggAPI.playURL(platform: "youtubemusic", id: track.rawID, query: track.title) {
+                out.append(PlayCandidate(url: r.url, ext: r.ext, label: "YouTube"))
+            }
         }
 
-        // 1. 网易云：只要整首（接口内部已挡掉 freeTrialInfo 和小文件）
+        // 1. 聚合通道的 QQ 音乐：版权歌的正解（整首 320kbps），排在网易云前面
+        if AggAPI.usable, !out.contains(where: { $0.label == "QQ 音乐" }) {
+            for q in queries {
+                let hits = await AggAPI.search("tencent", q, limit: 6)
+                guard !hits.isEmpty else { continue }
+                guard let pick = AggAPI.best(hits, title: track.title, artist: track.artist) else { continue }
+                if let r = await AggAPI.playURL(platform: "tencent", id: pick.id, query: q) {
+                    out.append(PlayCandidate(url: r.url, ext: r.ext, label: "QQ 音乐"))
+                    break
+                }
+            }
+        }
+
+        // 2. 网易云：只要整首（接口内部已挡掉 freeTrialInfo 和小文件）
         if !out.contains(where: { $0.label == "网易云" }) {
             for q in queries {
                 guard let list = try? await NetEaseAPI.search(q, limit: 10), !list.isEmpty else { continue }
@@ -621,7 +680,7 @@ enum Resolver {
             }
         }
 
-        // 2. B 站：覆盖面最大的整曲音轨（M4A，免登录、无广告）
+        // 3. B 站：覆盖面最大的整曲音轨（M4A，免登录、无广告）
         if !out.contains(where: { $0.label == "B 站" }),
            let u = try? await BiliAPI.playURL(title: track.title,
                                               artist: track.artist,
@@ -629,7 +688,7 @@ enum Resolver {
             out.append(PlayCandidate(url: u, ext: "m4a", label: "B 站", referer: BiliAPI.referer))
         }
 
-        // 3. 酷我：先直取原 rid，再按名字重搜（放最后，避免它的广告限制影响体验）
+        // 4. 酷我：先直取原 rid，再按名字重搜（放后面，避免它的广告限制影响体验）
         if !out.contains(where: { $0.label == "酷我" }) {
             for q in queries {
                 guard let list = try? await KuwoAPI.search(q, limit: 8) else { continue }
@@ -645,10 +704,24 @@ enum Resolver {
             }
         }
 
-        // 4. Audius：国外公开曲库
+        // 5. Audius：国外公开曲库
         if !out.contains(where: { $0.label == "Audius" }),
            let u = try? await AudiusAPI.playURL(title: track.title, artist: track.artist) {
             out.append(PlayCandidate(url: u, ext: "mp3", label: "Audius"))
+        }
+
+        // 6. 聚合通道的 Apple / YouTube：国外与冷门曲目的补位
+        if AggAPI.usable,
+           !out.contains(where: { $0.label == "Apple Music" || $0.label == "YouTube" }) {
+            for (plat, label) in [("applemusic", "Apple Music"), ("youtubemusic", "YouTube")] {
+                let hits = await AggAPI.search(plat, queries[0], limit: 5)
+                guard !hits.isEmpty,
+                      let pick = AggAPI.best(hits, title: track.title, artist: track.artist) else { continue }
+                if let r = await AggAPI.playURL(platform: plat, id: pick.id, query: queries[0]) {
+                    out.append(PlayCandidate(url: r.url, ext: r.ext, label: label))
+                    break
+                }
+            }
         }
 
         return out

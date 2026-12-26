@@ -10,6 +10,9 @@ struct PlayerView: View {
     @State private var showPicker = false
     @State private var showQueue = false
     @State private var showLyrics = false
+    @State private var lyricLines: [LyricLine] = []
+    @State private var lyricLoading = false
+    @State private var lyricTried = false
 
     @ObservedObject private var coverIndex = CoverIndex.shared
 
@@ -41,6 +44,11 @@ struct PlayerView: View {
         .sheet(isPresented: $showPicker) { pickerSheet }
         .sheet(isPresented: $showQueue) { queueSheet }
         .sheet(isPresented: $showLyrics) { lyricsSheet }
+        .onChange(of: player.current?.uid) { _ in
+            lyricLines = []
+            lyricTried = false
+            if showLyrics { loadLyrics() }
+        }
     }
 
     // MARK: - 背景光晕（有封面就用封面铺满做模糊底）
@@ -424,27 +432,97 @@ struct PlayerView: View {
 
     // MARK: - 歌词
 
+    private var activeIndex: Int {
+        guard !lyricLines.isEmpty else { return -1 }
+        var idx = -1
+        for line in lyricLines {
+            if line.time <= player.progress + 0.25 { idx = line.id } else { break }
+        }
+        return idx
+    }
+
     private var lyricsSheet: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let t = player.current {
+        VStack(spacing: 0) {
+            if let t = player.current {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(t.title)
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundColor(T.ink)
+                        .lineLimit(1)
                     Text("\(t.artist) · \(t.source.label)")
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 12))
                         .foregroundColor(T.ink2)
-                    HLine()
-                    Text("这一个版本的歌词接口还没接上。\n目前可以正常听歌、收藏、加歌单、随机播放；歌词会在下一个版本补上。")
-                        .font(.system(size: 13.5))
-                        .foregroundColor(T.ink2)
-                        .lineSpacing(5)
-                        .padding(.top, 6)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 12)
+
+                HLine().padding(.horizontal, 20)
+
+                if lyricLoading {
+                    Spacer()
+                    ProgressView()
+                    Spacer()
+                } else if lyricLines.isEmpty {
+                    Spacer()
+                    VStack(spacing: 8) {
+                        Image(systemName: "text.quote")
+                            .font(.system(size: 22))
+                            .foregroundColor(T.ink3)
+                        Text(lyricTried ? "这首暂时找不到歌词" : "正在取歌词…")
+                            .font(.system(size: 13))
+                            .foregroundColor(T.ink2)
+                    }
+                    Spacer()
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 14) {
+                                ForEach(lyricLines) { line in
+                                    Text(line.text)
+                                        .font(.system(size: line.id == activeIndex ? 16 : 14,
+                                                      weight: line.id == activeIndex ? .semibold : .regular))
+                                        .foregroundColor(line.id == activeIndex ? T.gold : T.ink2)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .id(line.id)
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                        }
+                        .onChange(of: activeIndex) { idx in
+                            guard idx >= 0 else { return }
+                            withAnimation(.easeInOut(duration: 0.25)) {
+                                proxy.scrollTo(idx, anchor: .center)
+                            }
+                        }
+                        .onAppear {
+                            if activeIndex >= 0 { proxy.scrollTo(activeIndex, anchor: .center) }
+                        }
+                    }
                 }
             }
-            .padding(20)
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+        .onAppear { loadLyrics() }
+    }
+
+    private func loadLyrics() {
+        guard let t = player.current else { return }
+        lyricLines = []
+        lyricTried = false
+        lyricLoading = true
+        Task {
+            let lines = await LyricsAPI.fetch(for: t)
+            await MainActor.run {
+                guard player.current?.uid == t.uid else { return }
+                lyricLines = lines
+                lyricLoading = false
+                lyricTried = true
+            }
+        }
     }
 
     private func dismissPlayer() {

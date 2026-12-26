@@ -396,9 +396,19 @@ enum ClassicalResolver {
         return await withTaskGroup(of: (Int, Track?).self) { group in
             for (i, w) in slice.enumerated() {
                 group.addTask {
-                    var picked = (try? await KuwoAPI.search(w.hint, limit: 5))?.first
+                    // 1. 酷我：古典标签下曲库挺全
+                    var picked = pick((try? await KuwoAPI.search(w.hint, limit: 8)) ?? [], work: w)
+                    // 2. 网易云
                     if picked == nil {
-                        picked = (try? await NetEaseAPI.search("\(w.title) \(w.composer)", limit: 5))?.first
+                        picked = pick((try? await NetEaseAPI.search("\(w.title) \(w.composer)", limit: 8)) ?? [], work: w)
+                    }
+                    // 3. 聚合通道：Apple Music 的古典库最全（这一步把「只有 40 首」补起来）
+                    if picked == nil, AggAPI.usable {
+                        var hits = await AggAPI.search("applemusic", "\(w.title) \(w.composer)", limit: 8)
+                        if hits.isEmpty { hits = await AggAPI.search("applemusic", w.hint, limit: 8) }
+                        if let hit = AggAPI.best(hits, title: w.title, artist: w.composer) {
+                            picked = AggAPI.track(hit)
+                        }
                     }
                     guard var t = picked else {
                         return (i, nil)
@@ -418,6 +428,19 @@ enum ClassicalResolver {
             }
             return buf.sorted { $0.0 < $1.0 }.map { $0.1 }
         }
+    }
+
+    /// 只认和这首曲目对得上的结果：歌名或歌手里得出现作曲家/曲目关键词，别拿别的曲子凑数
+    private static func pick(_ list: [Track], work: ClassicalWork) -> Track? {
+        guard !list.isEmpty else { return nil }
+        let core = work.title.split(separator: "：").last.map(String.init) ?? work.title
+        let key = String(core.prefix(8)).trimmingCharacters(in: .whitespaces)
+        for t in list {
+            let hay = t.title + " " + t.artist
+            if hay.contains(work.composer) { return t }
+            if key.count >= 3, hay.contains(key) { return t }
+        }
+        return nil
     }
 }
 
