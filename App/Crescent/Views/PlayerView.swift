@@ -26,7 +26,7 @@ struct PlayerView: View {
 
     var body: some View {
         ZStack {
-            T.dark.ignoresSafeArea()
+            T.bg.ignoresSafeArea()
 
             VStack(spacing: 0) {
                 head
@@ -36,7 +36,7 @@ struct PlayerView: View {
                     Spacer()
                     Text("还没有在播放的歌")
                         .font(.system(size: 14))
-                        .foregroundColor(.white.opacity(0.45))
+                        .foregroundColor(T.ink3)
                     Spacer()
                 }
             }
@@ -53,15 +53,14 @@ struct PlayerView: View {
             if let n = player.notice {
                 Text(n)
                     .font(.system(size: 11.5))
-                    .foregroundColor(.white.opacity(0.9))
+                    .foregroundColor(T.ink)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Capsule().fill(Color.black.opacity(0.35)))
+                    .background(Capsule().fill(T.ink.opacity(0.08)))
                     .padding(.top, 52)
                     .transition(.opacity)
             }
         }
-        .preferredColorScheme(.dark)
         .sheet(isPresented: $showPicker) { pickerSheet }
         .sheet(isPresented: $showQueue) { queueSheet }
         .sheet(isPresented: $showLyrics) { lyricsSheet }
@@ -85,7 +84,7 @@ struct PlayerView: View {
                     .offset(y: -110)
                     .overlay(
                         LinearGradient(
-                            colors: [Color.clear, T.dark.opacity(0.85)],
+                            colors: [Color.clear, T.bg.opacity(0.92)],
                             startPoint: .center, endPoint: .bottom
                         )
                     )
@@ -112,14 +111,14 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.85))
+                    .foregroundColor(T.ink)
                     .frame(width: 34, height: 34)
             }
             Spacer()
             Text("正在播放")
                 .font(.system(size: 11.5, weight: .medium))
                 .tracking(1.6)
-                .foregroundColor(.white.opacity(0.45))
+                .foregroundColor(T.ink2)
             Spacer()
             Menu {
                 Button(player.shuffle ? "关闭随机播放" : "开启随机播放") {
@@ -130,7 +129,7 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.85))
+                    .foregroundColor(T.ink)
                     .frame(width: 34, height: 34)
             }
         }
@@ -160,9 +159,9 @@ struct PlayerView: View {
             TrackCover(track: track, size: 296, radius: 22)
                 .overlay(
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(Color.white.opacity(0.1), lineWidth: 0.8)
+                        .stroke(T.ink.opacity(0.08), lineWidth: 0.8)
                 )
-                .shadow(color: .black.opacity(0.5), radius: 30, x: 0, y: 20)
+                .shadow(color: Color.black.opacity(0.18), radius: 30, x: 0, y: 20)
 
             Spacer(minLength: 16)
 
@@ -170,14 +169,14 @@ struct PlayerView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(track.title)
                         .font(.system(size: 21, weight: .bold))
-                        .foregroundColor(.white)
+                        .foregroundColor(T.ink)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(subtitle(track))
                         .font(.system(size: 12.5))
-                        .foregroundColor(.white.opacity(0.5))
+                        .foregroundColor(T.ink2)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -188,7 +187,7 @@ struct PlayerView: View {
                 } label: {
                     Image(systemName: lib.isFavorite(track) ? "heart.fill" : "heart")
                         .font(.system(size: 21))
-                        .foregroundColor(lib.isFavorite(track) ? T.goldSoft : .white.opacity(0.4))
+                        .foregroundColor(lib.isFavorite(track) ? T.goldSoft : T.ink3)
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
@@ -217,17 +216,17 @@ struct PlayerView: View {
     private var switchBanner: some View {
         HStack(spacing: 8) {
             ProgressView()
-                .tint(.white)
+                .tint(T.ink)
                 .scaleEffect(0.75)
             Text("正在切换… \(player.switchingTitle)")
                 .font(.system(size: 12))
-                .foregroundColor(.white.opacity(0.82))
+                .foregroundColor(T.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
-        .background(Capsule().fill(Color.white.opacity(0.12)))
+        .background(Capsule().fill(T.ink.opacity(0.08)))
         .padding(.horizontal, 24)
     }
 
@@ -251,7 +250,7 @@ struct PlayerView: View {
                     }
                 }
             )
-            .tint(.white)
+            .tint(T.ink)
 
             HStack {
                 Text(fmtTime(isDragging ? dragValue : player.progress))
@@ -259,7 +258,7 @@ struct PlayerView: View {
                 Text(fmtTime(player.duration))
             }
             .font(.system(size: 11))
-            .foregroundColor(.white.opacity(0.45))
+            .foregroundColor(T.ink2)
         }
         .padding(.horizontal, 22)
         .padding(.top, 12)
@@ -275,7 +274,7 @@ struct PlayerView: View {
                 VStack(spacing: 4) {
                     Image(systemName: "shuffle")
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(player.shuffle ? T.goldSoft : .white.opacity(0.32))
+                        .foregroundColor(player.shuffle ? T.goldSoft : T.ink3)
                     Circle()
                         .fill(player.shuffle ? T.goldSoft : .clear)
                         .frame(width: 4, height: 4)
@@ -289,7 +288,7 @@ struct PlayerView: View {
             Button { player.seek(to: max(0, player.progress - 15)) } label: {
                 Image(systemName: "gobackward.15")
                     .font(.system(size: 21, weight: .regular))
-                    .foregroundColor(.white.opacity(0.55))
+                    .foregroundColor(T.ink2)
             }
             .buttonStyle(.plain)
 
@@ -299,7 +298,7 @@ struct PlayerView: View {
             Button { player.prev() } label: {
                 Image(systemName: "backward.end.fill")
                     .font(.system(size: 23))
-                    .foregroundColor(.white.opacity(0.92))
+                    .foregroundColor(T.ink)
             }
             .buttonStyle(.plain)
 
@@ -309,13 +308,13 @@ struct PlayerView: View {
                 player.toggle()
             } label: {
                 ZStack {
-                    Circle().fill(Color.white).frame(width: 66, height: 66)
+                    Circle().fill(T.ink).frame(width: 66, height: 66)
                     if player.isLoading {
-                        ProgressView().tint(Color(hex: 0x14151C))
+                        ProgressView().tint(T.bg)
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 25, weight: .semibold))
-                            .foregroundColor(Color(hex: 0x14151C))
+                            .foregroundColor(T.bg)
                     }
                 }
             }
@@ -327,7 +326,7 @@ struct PlayerView: View {
             Button { player.next() } label: {
                 Image(systemName: "forward.end.fill")
                     .font(.system(size: 23))
-                    .foregroundColor(.white.opacity(0.92))
+                    .foregroundColor(T.ink)
             }
             .buttonStyle(.plain)
 
@@ -337,7 +336,7 @@ struct PlayerView: View {
             Button { player.seek(to: min(max(player.duration, 0), player.progress + 15)) } label: {
                 Image(systemName: "goforward.15")
                     .font(.system(size: 21, weight: .regular))
-                    .foregroundColor(.white.opacity(0.55))
+                    .foregroundColor(T.ink2)
             }
             .buttonStyle(.plain)
 
@@ -347,7 +346,7 @@ struct PlayerView: View {
                 VStack(spacing: 4) {
                     Image(systemName: modeIcon)
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(.white.opacity(0.32))
+                        .foregroundColor(T.ink3)
                     Circle()
                         .fill(player.mode == .order ? .clear : T.goldSoft)
                         .frame(width: 4, height: 4)
@@ -388,7 +387,7 @@ struct PlayerView: View {
                     .font(.system(size: 18, weight: .regular))
                 Text(text).font(.system(size: 10))
             }
-            .foregroundColor(.white.opacity(0.6))
+            .foregroundColor(T.ink2)
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)

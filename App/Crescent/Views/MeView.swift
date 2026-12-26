@@ -8,6 +8,9 @@ struct MeView: View {
     @State private var showClearConfirm = false
     @State private var info: MeInfo? = nil
     @State private var showGestureHelp = false
+    @State private var showAppearance = false
+
+    @ObservedObject private var theme = AppTheme.shared
 
     var body: some View {
         ScrollView {
@@ -43,6 +46,12 @@ struct MeView: View {
         .sheet(item: $info) { it in
             MeInfoSheet(info: it)
                 .environmentObject(lib)
+        }
+        .confirmationDialog("选择外观", isPresented: $showAppearance, titleVisibility: .visible) {
+            ForEach(AppearanceMode.allCases) { m in
+                Button(m.label) { theme.mode = m }
+            }
+            Button("取消", role: .cancel) {}
         }
         .alert("兜里双击切下一首", isPresented: $showGestureHelp) {
             Button("知道了", role: .cancel) {}
@@ -166,6 +175,25 @@ struct MeView: View {
 
     private var settingsCard: some View {
         VStack(spacing: 0) {
+            Button {
+                showAppearance = true
+            } label: {
+                HStack {
+                    Text("外观")
+                        .font(.system(size: 14))
+                        .foregroundColor(T.ink)
+                    Spacer()
+                    Text(theme.mode.label)
+                        .font(.system(size: 13))
+                        .foregroundColor(T.ink2)
+                    Text("›").foregroundColor(T.ink3)
+                }
+                .frame(height: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            HLine()
+
             Button {
                 info = .sources
             } label: {

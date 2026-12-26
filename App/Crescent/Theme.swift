@@ -57,8 +57,8 @@ enum T {
     static let red      = Color.dyn(0xE23B3B, 0xFF6B6B)
     static let highlight = Color.dyn(0xFBF4E8, 0x2A2318)  // 当前播放行
 
-    /// 播放页固定深色，不随系统变（深色听歌更舒服）
-    static let dark     = Color(hex: 0x0A0C16)
+    /// 播放页以前固定这块深底，现在跟着外观走，留个名字兼容旧引用
+    static let dark     = Color.dyn(0x0A0C16, 0x0A0C16)
 }
 
 // MARK: - 卡片
@@ -239,4 +239,43 @@ func fmtBytes(_ bytes: Int64) -> String {
     if mb >= 1024 { return String(format: "%.1f GB", mb / 1024.0) }
     if mb >= 0.1 { return String(format: "%.0f MB", mb) }
     return String(format: "%.0f KB", Double(bytes) / 1024.0)
+}
+
+
+// MARK: - 外观（浅色 / 深色 / 跟随系统）
+
+enum AppearanceMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light:  return "浅色"
+        case .dark:   return "深色"
+        }
+    }
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light:  return .light
+        case .dark:   return .dark
+        }
+    }
+}
+
+@MainActor
+final class AppTheme: ObservableObject {
+    static let shared = AppTheme()
+
+    @Published var mode: AppearanceMode {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "appearanceMode") }
+    }
+
+    private init() {
+        let raw = UserDefaults.standard.string(forKey: "appearanceMode") ?? ""
+        mode = AppearanceMode(rawValue: raw) ?? .system
+    }
 }

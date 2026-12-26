@@ -5,6 +5,7 @@ import UIKit
 struct CrescentApp: App {
     @StateObject private var player = PlayerEngine.shared
     @StateObject private var lib = Library.shared
+    @StateObject private var theme = AppTheme.shared
 
     var body: some Scene {
         WindowGroup {
@@ -21,6 +22,7 @@ struct CrescentApp: App {
                 .onOpenURL { url in
                     CrescentLink.handle(url)
                 }
+                .preferredColorScheme(theme.mode.scheme)
         }
     }
 }
