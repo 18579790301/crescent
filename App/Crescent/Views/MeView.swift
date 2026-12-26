@@ -8,7 +8,6 @@ struct MeView: View {
     @State private var clearing = false
     @State private var showClearConfirm = false
     @State private var info: MeInfo? = nil
-    @State private var showGestureHelp = false
     @State private var showAppearance = false
     @State private var showQuality = false
     @State private var quality = QualityMode.current
@@ -65,9 +64,6 @@ struct MeView: View {
                 Button(m.label) { theme.mode = m }
             }
             Button("取消", role: .cancel) {}
-        }
-        .sheet(isPresented: $showGestureHelp) {
-            GestureHelpSheet()
         }
     }
 
@@ -248,6 +244,22 @@ struct MeView: View {
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
+                    Text("推荐按口味一半")
+                        .font(.system(size: 14))
+                        .foregroundColor(T.ink)
+                    Text("开：一半按你口味，一半纯随机；关：全部随机")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(T.ink2)
+                }
+                Spacer()
+                Toggle("", isOn: $lib.tasteOn)
+                    .labelsHidden()
+            }
+            .frame(height: 62)
+            HLine()
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
                     Text("每次打开换一批推荐")
                         .font(.system(size: 14))
                         .foregroundColor(T.ink)
@@ -289,24 +301,6 @@ struct MeView: View {
             .frame(height: 60)
             HLine()
 
-            Button {
-                showGestureHelp = true
-            } label: {
-                HStack {
-                    Text("兜里双击切歌")
-                        .font(.system(size: 14))
-                        .foregroundColor(T.ink)
-                    Spacer()
-                    Text("两步搞定")
-                        .font(.system(size: 13))
-                        .foregroundColor(T.ink2)
-                    Text("›").foregroundColor(T.ink3)
-                }
-                .frame(height: 52)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            HLine()
 
             Button {
                 info = .cacheLimit
@@ -541,145 +535,6 @@ struct MeInfoSheet: View {
         case .apple: return "整首，外文与古典曲目补位"
         case .ytm: return "整首，外文与冷门曲目补位"
         case .kugou: return "只贡献搜索结果，不参与播放"
-        }
-    }
-}
-
-
-// MARK: - 兜里双击：三步引导
-
-struct GestureHelpSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("兜里双击切下一首")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundColor(T.ink)
-                Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(T.ink2)
-                        .frame(width: 30, height: 30)
-                        .background(T.tagBg)
-                        .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.bottom, 6)
-
-            Text("iOS 不让 App 在黑屏时收屏幕点击，所以借系统的「轻点背面」。三步，一步点一次。")
-                .font(.system(size: 12.5))
-                .foregroundColor(T.ink2)
-                .padding(.bottom, 18)
-
-            step(1, "建一条快捷指令",
-                 "点了下面的按钮后，在「快捷指令」里搜「弦月」，选「弦月：下一首」，右上角「完成」。名字不用改。",
-                 "先建快捷指令") {
-                if let u = URL(string: "shortcuts://") { UIApplication.shared.open(u) }
-            }
-
-            step(2, "绑到轻点背面",
-                 "跳到系统设置后，拉到最底下「快捷指令」那一组，选「弦月：下一首」。",
-                 "去设轻点背面") {
-                openBackTapSettings()
-            }
-
-            HStack(alignment: .top, spacing: 12) {
-                Text("3")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(Color.white)
-                    .frame(width: 22, height: 22)
-                    .background(T.green)
-                    .clipShape(Circle())
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("绑好就能用")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(T.ink)
-                    Text("手机放兜里、屏幕黑着，敲两下背面就切下一首，不亮屏、不弹界面。")
-                        .font(.system(size: 12.5))
-                        .foregroundColor(T.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.bottom, 20)
-
-            Spacer(minLength: 0)
-
-            Button {
-                dismiss()
-            } label: {
-                Text("知道了")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(T.card)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(T.ink)
-                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 22)
-        .padding(.bottom, 18)
-        .background(T.bg.ignoresSafeArea())
-    }
-
-    private func step(_ n: Int, _ title: String, _ body: String,
-                      _ button: String, _ action: @escaping () -> Void) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text("\(n)")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundColor(T.card)
-                .frame(width: 22, height: 22)
-                .background(T.ink)
-                .clipShape(Circle())
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(T.ink)
-                Text(body)
-                    .font(.system(size: 12.5))
-                    .foregroundColor(T.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(action: action) {
-                    Text(button)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(T.blue)
-                        .padding(.horizontal, 12)
-                        .frame(height: 32)
-                        .background(T.blue.opacity(0.1))
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 2)
-            }
-        }
-        .padding(.bottom, 20)
-    }
-
-    /// 系统的「轻点背面」页没有公开入口，试几个私有路径，失败就退到辅助功能首页
-    private func openBackTapSettings() {
-        let candidates = [
-            "App-prefs:root=ACCESSIBILITY&path=TOUCH_REACHABILITY",
-            "App-prefs:root=ACCESSIBILITY&path=TOUCH_REACHABILITY_TITLE",
-            "App-prefs:root=ACCESSIBILITY&path=TOUCH"
-        ]
-        openFirst(candidates, fallback: "App-prefs:root=ACCESSIBILITY")
-    }
-
-    private func openFirst(_ list: [String], fallback: String) {
-        guard let raw = list.first, let url = URL(string: raw) else {
-            if let u = URL(string: fallback) { UIApplication.shared.open(u) }
-            return
-        }
-        UIApplication.shared.open(url, options: [:]) { ok in
-            if !ok { openFirst(Array(list.dropFirst()), fallback: fallback) }
         }
     }
 }

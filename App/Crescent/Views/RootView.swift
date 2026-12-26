@@ -5,40 +5,38 @@ struct RootView: View {
     @EnvironmentObject var lib: Library
 
     @State private var tab: Int = 0
-    @State private var showPlayer = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
             TabView(selection: $tab) {
+                PlayerTabView()
+                    .tabItem { Label("播放", systemImage: "play.circle") }
+                    .tag(0)
+
                 DiscoverView(selectedTab: $tab)
                     .tabItem { Label("发现", systemImage: "safari") }
-                    .tag(0)
+                    .tag(1)
 
                 ClassicalView()
                     .tabItem { Label("古典", systemImage: "music.quarternote.3") }
-                    .tag(1)
+                    .tag(2)
 
                 PlaylistsView()
                     .tabItem { Label("歌单", systemImage: "music.note.list") }
-                    .tag(2)
+                    .tag(3)
 
                 MeView()
                     .tabItem { Label("我的", systemImage: "person") }
-                    .tag(3)
+                    .tag(4)
             }
             .tint(T.accent)
 
-            if player.current != nil {
-                MiniPlayer { showPlayer = true }
+            if player.current != nil && tab != 0 {
+                MiniPlayer { tab = 0 }
                     .padding(.horizontal, 10)
                     .padding(.bottom, 49)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-        }
-        .fullScreenCover(isPresented: $showPlayer) {
-            PlayerView()
-                .environmentObject(player)
-                .environmentObject(lib)
         }
         .overlay(alignment: .top) {
             toast

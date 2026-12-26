@@ -14,6 +14,10 @@ struct DiscoverView: View {
     @State private var listTitle = ""
     @State private var showList = false
 
+    @State private var channel: Channel = .mixed
+    @State private var channelTracks: [Track] = []
+    @State private var loadingChannel = false
+
     private let charts: [ChartKind] = [.hot, .fresh, .rising]
 
     var body: some View {
@@ -22,6 +26,7 @@ struct DiscoverView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     searchEntry
+                    channelSection
                     recoSection
                     bangSection
                     classicalEntry
@@ -35,6 +40,7 @@ struct DiscoverView: View {
             .refreshable { await loadReco(force: true) }
             .task {
                 if reco.isEmpty { await loadReco() }
+                if channelTracks.isEmpty { await loadChannel() }
             }
             .sheet(isPresented: $showSearch) {
                 SearchView()
@@ -81,6 +87,141 @@ struct DiscoverView: View {
         }
         .buttonStyle(.plain)
         .padding(.top, 12)
+    }
+
+    // MARK: - 频道（每次点开都不一样）
+
+    private var channelSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Channel.allCases) { c in
+                        Button { select(c) } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: c.icon)
+                                    .font(.system(size: 11, weight: .medium))
+                                Text(c.title)
+                                    .font(.system(size: 12.5, weight: channel == c ? .semibold : .regular))
+                            }
+                            .foregroundColor(channel == c ? T.card : T.chipInk)
+                            .padding(.horizontal, 12)
+                            .frame(height: 30)
+                            .background(channel == c ? T.accent : T.chipBg)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .padding(.top, 12)
+
+            SectionHeader(title: channel.title, action: "换一批 ⟳") {
+                Task { await loadChannel(force: true) }
+            }
+
+            HStack(spacing: 4) {
+                Text(lib.tasteOn ? "一半按你口味，一半纯随机" : "全部纯随机")
+                    .font(.system(size: 11))
+                    .foregroundColor(T.ink3)
+                Spacer()
+                if !channelTracks.isEmpty {
+                    Text("\(channelTracks.count) 首")
+                        .font(.system(size: 11))
+                        .foregroundColor(T.ink3)
+                }
+            }
+            .padding(.bottom, 8)
+
+            if loadingChannel && channelTracks.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        HStack(spacing: 11) {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(T.bgGroup)
+                                .frame(width: 42, height: 42)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(T.bgGroup)
+                                .frame(height: 13)
+                                .frame(maxWidth: 150, alignment: .leading)
+                            Spacer()
+                        }
+                        .padding(.vertical, 8)
+                    }
+                }
+            } else if channelTracks.isEmpty {
+                EmptyHint(text: "这批没取到，点「换一批」再试")
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(channelTracks.prefix(8).enumerated()), id: \.element.uid) { idx, t in
+                        Button {
+                            player.playAll(channelTracks, startAt: idx, origin: "\(channel.title) · 频道")
+                        } label: {
+                            HStack(spacing: 11) {
+                                TrackCover(track: t, size: 42, radius: 10)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(t.title)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(T.ink)
+                                        .lineLimit(1)
+                                    Text("\(t.artist) · \(t.source.label)")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(T.ink2)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Image(systemName: "play.circle")
+                                    .font(.system(size: 17))
+                                    .foregroundColor(T.ink3)
+                            }
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if idx < min(channelTracks.count, 8) - 1 {
+                            HLine().padding(.leading, 53)
+                        }
+                    }
+                }
+
+                Button {
+                    player.playAll(channelTracks, startAt: 0, origin: "\(channel.title) · 频道")
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "play.fill").font(.system(size: 11, weight: .bold))
+                        Text("播放这批 \(channelTracks.count) 首").font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundColor(T.card)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                    .background(T.accent)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 10)
+            }
+        }
+    }
+
+    private func select(_ c: Channel) {
+        guard channel != c else { return }
+        channel = c
+        channelTracks = []
+        Task { await loadChannel(force: true) }
+    }
+
+    @MainActor
+    private func loadChannel(force: Bool = false) async {
+        guard !loadingChannel else { return }
+        loadingChannel = true
+        let artists = Array(lib.recents.prefix(6).map { $0.artist })
+        let list = await ChannelFeed.make(channel: channel,
+                                         tasteOn: lib.tasteOn,
+                                         favorites: lib.favorites,
+                                         recentArtists: artists,
+                                         limit: 30)
+        if !list.isEmpty { channelTracks = list }
+        loadingChannel = false
     }
 
     // MARK: - 今日推荐
@@ -241,9 +382,9 @@ struct DiscoverView: View {
 
     private var classicalEntry: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "古典专区", action: "全部 ›") { selectedTab = 1 }
+            SectionHeader(title: "古典专区", action: "全部 ›") { selectedTab = 2 }
 
-            Button { selectedTab = 1 } label: {
+            Button { selectedTab = 2 } label: {
                 ZStack(alignment: .leading) {
                     LinearGradient(
                         colors: [Color(hex: 0x1A2A63), Color(hex: 0x2B2058), Color(hex: 0x40203F)],

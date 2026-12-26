@@ -10,6 +10,11 @@ final class Library: ObservableObject {
     @Published var recents: [Track] = []
     @Published var cacheBytes: Int64 = 0
     @Published var clearOnLaunch: Bool = true
+
+    /// 推荐按口味一半：开=一半看口味一半随机，关=全随机
+    @Published var tasteOn: Bool = (UserDefaults.standard.object(forKey: "tasteRecommend") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(tasteOn, forKey: "tasteRecommend") }
+    }
     @Published var toast: String? = nil
 
     private struct Snapshot: Codable {

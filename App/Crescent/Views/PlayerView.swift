@@ -106,14 +106,8 @@ struct PlayerView: View {
 
     private var head: some View {
         HStack {
-            Button {
-                dismissPlayer()
-            } label: {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(T.ink)
-                    .frame(width: 34, height: 34)
-            }
+            Text("")
+                .frame(width: 34, height: 34)
             Spacer()
             Text("正在播放")
                 .font(.system(size: 11.5, weight: .medium))
