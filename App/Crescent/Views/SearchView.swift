@@ -239,24 +239,33 @@ struct SearchView: View {
 
         var collected: [Track] = []
         var seen = Set<String>()
+        results = []
 
-        await withTaskGroup(of: [Track].self) { group in
-            group.addTask { await boundedSearch(6) { try await NetEaseAPI.search(kw, limit: 20) } }
-            group.addTask { await boundedSearch(6) { try await KuwoAPI.search(kw, limit: 30) } }
-            group.addTask { await boundedSearch(6) { try await KugouAPI.search(kw, limit: 20) } }
-            group.addTask { await boundedSearch(5) { await AggAPI.tracks(kw, limit: 5) } }
-            group.addTask { await boundedSearch(5) { try await BiliAPI.tracks(kw, limit: 10) } }
-            group.addTask { await boundedSearch(5) { try await AudiusAPI.tracks(kw, limit: 6) } }
-
-            for await part in group {
-                if Task.isCancelled { group.cancelAll(); return }
-                for t in part where !seen.contains(t.uid) {
-                    seen.insert(t.uid)
-                    collected.append(t)
+        // 六家里谁先回来谁先上屏：网易云一般 1 秒内就有结果，不用等最慢的那家
+        let stream = AsyncStream<[Track]> { cont in
+            Task.detached(priority: .userInitiated) {
+                await withTaskGroup(of: [Track].self) { group in
+                    group.addTask { await boundedSearch(6) { try await NetEaseAPI.search(kw, limit: 20) } }
+                    group.addTask { await boundedSearch(6) { try await KuwoAPI.search(kw, limit: 30) } }
+                    group.addTask { await boundedSearch(6) { try await KugouAPI.search(kw, limit: 20) } }
+                    group.addTask { await boundedSearch(5) { await AggAPI.tracks(kw, limit: 5) } }
+                    group.addTask { await boundedSearch(5) { try await BiliAPI.tracks(kw, limit: 10) } }
+                    group.addTask { await boundedSearch(5) { try await AudiusAPI.tracks(kw, limit: 6) } }
+                    for await part in group {
+                        cont.yield(part)
+                    }
                 }
-                // 谁先回来谁先上屏：网易云一般 1 秒内就有
-                results = rankAndTrim(collected, kw: kw)
+                cont.finish()
             }
+        }
+
+        for await part in stream {
+            if Task.isCancelled { return }
+            for t in part where !seen.contains(t.uid) {
+                seen.insert(t.uid)
+                collected.append(t)
+            }
+            results = rankAndTrim(collected, kw: kw)
         }
 
         if Task.isCancelled { return }

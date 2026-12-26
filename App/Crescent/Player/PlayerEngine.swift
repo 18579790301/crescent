@@ -145,6 +145,64 @@ final class PlayerEngine: ObservableObject {
         }
     }
 
+    // MARK: - 上次听到哪（启动接着播）
+
+    private struct Session: Codable {
+        var queue: [Track]
+        var index: Int
+        var progress: Double
+        var shuffle: Bool
+        var mode: String
+        var origin: String
+    }
+
+    /// 启动即播放（「我的」里可以关）
+    static var autoPlayOnLaunch: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: "autoPlayOnLaunch") == nil { return true }
+            return UserDefaults.standard.bool(forKey: "autoPlayOnLaunch")
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "autoPlayOnLaunch") }
+    }
+
+    private static var sessionURL: URL {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return dir.appendingPathComponent("session.json")
+    }
+
+    /// 切歌、暂停、拖动、播完都存一次
+    func saveSession() {
+        guard current != nil else { return }
+        let s = Session(queue: queue, index: index, progress: progress,
+                        shuffle: shuffle, mode: mode.rawValue, origin: playOrigin)
+        if let data = try? JSONEncoder().encode(s) {
+            try? data.write(to: Self.sessionURL, options: .atomic)
+        }
+    }
+
+    /// 打开 App 就接着上次那首、上次的位置放，不用用户点任何东西
+    func resumeLastSessionIfNeeded() {
+        guard current == nil, PlayerEngine.autoPlayOnLaunch else { return }
+        guard let data = try? Data(contentsOf: Self.sessionURL),
+              let s = try? JSONDecoder().decode(Session.self, from: data),
+              !s.queue.isEmpty else { return }
+
+        queue = s.queue
+        index = min(max(s.index, 0), s.queue.count - 1)
+        shuffle = s.shuffle
+        mode = PlayMode(rawValue: s.mode) ?? .loop
+        playOrigin = s.origin.isEmpty ? "上次播放" : s.origin
+
+        let t = queue[index]
+        let safe = (s.progress > 3 && s.progress < max(t.duration - 3, 5)) ? s.progress : 0
+        current = t
+        duration = t.duration
+        progress = safe
+        playedIDs = [t.uid]
+        isLoading = true
+        reconnect(t, avoid: [], quiet: true)
+    }
+
     private func configureAudioSession() {
         do {
             let s = AVAudioSession.sharedInstance()
