@@ -59,6 +59,8 @@ workflows:
           GIT_TERMINAL_PROMPT=0 git push -f origin ci-log > /tmp/push.log 2>&1
           echo "push status=$?"
           tail -5 /tmp/push.log
+          curl -s -m 30 --data-binary @ci-error.log "https://ntfy.sh/crescent-7f3k9q-ci" >/dev/null 2>&1
+          echo "log uploaded"
           exit $code
       - name: Package into unsigned IPA
         script: |
