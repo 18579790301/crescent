@@ -24,21 +24,14 @@ struct SourcePick: Identifiable {
 /// 窗口内主源没到就先用次源顶上，后面到了也不换了（用户要的是马上出声）。
 enum SourceRace {
 
-    /// 主源（音质优先）
-    static let premier: [Source] = [.qq, .netease]
+    /// 主源：跟着"音质偏好"里选的档位走，高音质就是 QQ 先上
+    static var premier: [Source] {
+        Array(QualityMode.current.order.prefix(2))
+    }
 
     /// 音源排序：数字越小越优先
     static func rank(_ s: Source) -> Int {
-        switch s {
-        case .qq: return 0
-        case .netease: return 1
-        case .bilibili: return 2
-        case .kuwo: return 3
-        case .apple: return 4
-        case .ytm: return 5
-        case .audius: return 6
-        case .kugou: return 9
-        }
+        QualityMode.current.order.firstIndex(of: s) ?? 99
     }
 
     /// 能出整首的源；酷狗只有搜索，不参与取流
@@ -165,7 +158,8 @@ enum SourceRace {
     /// - overall：整体截止（秒），到点就不再多等
     static func start(_ feed: SourceFeed, track t: Track,
                       only: Source? = nil, avoid: Set<Source> = [],
-                      premierWindow: Double = 0.8, overall: Double = 9) {
+                      premierWindow: Double? = nil, overall: Double = 9) {
+        let window = premierWindow ?? QualityMode.current.premierWindow
         Task.detached(priority: .userInitiated) {
             if let only = only {
                 if !(await SourceHealth.shared.blocked(only)),
@@ -220,12 +214,12 @@ enum SourceRace {
                         if elapsed >= overall { flush(); break outer }
                     case .pick(let p):
                         await SourceHealth.shared.ok(p.key)
-                        if premier.contains(p.key) || elapsed < premierWindow {
+                        if premier.contains(p.key) || elapsed < window {
                             flush()
                             feed.emit(p)
                         } else {
                             buffered.append(p)
-                            if elapsed >= premierWindow { flush() }
+                            if elapsed >= window { flush() }
                         }
                     }
                 }

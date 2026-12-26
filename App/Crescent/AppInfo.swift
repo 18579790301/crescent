@@ -10,8 +10,13 @@ enum AppInfo {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "—"
     }
 
-    /// 例：7.2.0（build 8）
+    /// 例：V8（build 1）
     static var versionText: String {
-        "\(version)（build \(build)）"
+        "V\(version)（build \(build)）"
+    }
+
+    /// 大版本名，例：V8
+    static var shortVersion: String {
+        "V\(version)"
     }
 }

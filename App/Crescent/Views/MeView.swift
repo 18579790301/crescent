@@ -9,6 +9,8 @@ struct MeView: View {
     @State private var info: MeInfo? = nil
     @State private var showGestureHelp = false
     @State private var showAppearance = false
+    @State private var showQuality = false
+    @State private var quality = QualityMode.current
 
     @ObservedObject private var theme = AppTheme.shared
 
@@ -47,6 +49,16 @@ struct MeView: View {
             MeInfoSheet(info: it)
                 .environmentObject(lib)
         }
+        .confirmationDialog("音质偏好", isPresented: $showQuality, titleVisibility: .visible) {
+            ForEach(QualityMode.allCases) { m in
+                Button(m.label) {
+                    QualityMode.set(m)
+                    quality = m
+                    lib.toast = "音质已切到「\(m.label)」，下一首开始按新的顺序找音源"
+                }
+            }
+            Button("取消", role: .cancel) {}
+        }
         .confirmationDialog("选择外观", isPresented: $showAppearance, titleVisibility: .visible) {
             ForEach(AppearanceMode.allCases) { m in
                 Button(m.label) { theme.mode = m }
@@ -82,7 +94,7 @@ struct MeView: View {
                 Text("本地用户")
                     .font(.system(size: 19, weight: .bold))
                     .foregroundColor(T.ink)
-                Text("弦月 \(AppInfo.version) · 无需登录")
+                Text("弦月 \(AppInfo.shortVersion) · 无需登录")
                     .font(.system(size: 11.5))
                     .foregroundColor(T.ink2)
                 Text("开发者：月亮维修工 · 一个热爱音乐的人")
@@ -214,16 +226,19 @@ struct MeView: View {
             HLine()
 
             Button {
-                info = .quality
+                showQuality = true
             } label: {
                 HStack {
                     Text("音质偏好")
                         .font(.system(size: 14))
                         .foregroundColor(T.ink)
                     Spacer()
-                    Text("标准 MP3")
+                    Text(quality.label)
                         .font(.system(size: 13))
                         .foregroundColor(T.ink2)
+                    Text(quality.summary)
+                        .font(.system(size: 11))
+                        .foregroundColor(T.ink3)
                     Text("›").foregroundColor(T.ink3)
                 }
                 .frame(height: 52)
@@ -391,8 +406,8 @@ enum MeInfo: String, Identifiable {
             return []
         case .quality:
             return [
-                ("当前", "标准 MP3（约 128 kbps）"),
-                ("说明", "音源接口只提供这一档，更高的选项也会回落到这里")
+                ("当前", "\(QualityMode.current.label)　\(QualityMode.current.summary)"),
+                ("说明", QualityMode.current.detail)
             ]
         case .cacheLimit:
             return [
