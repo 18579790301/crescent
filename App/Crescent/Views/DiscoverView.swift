@@ -1,0 +1,331 @@
+import SwiftUI
+
+struct DiscoverView: View {
+    @EnvironmentObject var player: PlayerEngine
+    @EnvironmentObject var lib: Library
+    @Binding var selectedTab: Int
+
+    @State private var reco: [Track] = []
+    @State private var loadingReco = false
+    @State private var busyBang: Int? = nil
+    @State private var showSearch = false
+
+    private let bangs: [BangCard] = [
+        BangCard(id: 16, title: "热歌榜", subtitle: "每天更新", colors: [0xC2563F, 0x8A2E3C], word: nil),
+        BangCard(id: 17, title: "新歌榜", subtitle: "每日 100 首", colors: [0x5B3B8C, 0x3A2A6E], word: nil),
+        BangCard(id: 93, title: "飙升榜", subtitle: "24 小时涨幅", colors: [0x1E6E8C, 0x15506B], word: nil),
+        BangCard(id: 0, title: "每日随机", subtitle: "每次都不一样", colors: [0x8C6A2E, 0x5E441C], word: nil)
+    ]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    searchEntry
+                    recoSection
+                    bangSection
+                    classicalEntry
+                    recentSection
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 140)
+            }
+            .background(T.bg.ignoresSafeArea())
+            .navigationBarHidden(true)
+            .refreshable { await loadReco(force: true) }
+            .task {
+                if reco.isEmpty { await loadReco() }
+            }
+            .sheet(isPresented: $showSearch) {
+                SearchView()
+                    .environmentObject(player)
+                    .environmentObject(lib)
+            }
+        }
+    }
+
+    // MARK: - 头部
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("发现")
+                .font(.system(size: 30, weight: .bold))
+                .foregroundColor(T.ink)
+            Text("每次打开都不一样 · 随机 \(reco.count > 0 ? "\(max(reco.count, 3)) 张" : "一批")")
+                .font(.system(size: 12.5))
+                .foregroundColor(T.ink2)
+        }
+        .padding(.top, 8)
+    }
+
+    private var searchEntry: some View {
+        Button { showSearch = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(T.ink3)
+                Text("搜索歌曲、歌手、专辑")
+                    .font(.system(size: 13.5))
+                    .foregroundColor(T.ink3)
+                Spacer()
+            }
+            .padding(.horizontal, 13)
+            .frame(height: 38)
+            .background(Color(hex: 0xEDEDF1))
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 12)
+    }
+
+    // MARK: - 今日推荐
+
+    private var recoSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: "今日推荐", action: "换一批 ⟳") {
+                Task { await loadReco(force: true) }
+            }
+
+            if loadingReco && reco.isEmpty {
+                HStack(spacing: 10) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Color(hex: 0xE8E8EE))
+                            .frame(width: 118, height: 118)
+                    }
+                }
+            } else if reco.isEmpty {
+                EmptyHint(text: "没取到推荐，下拉刷新试试")
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(reco) { t in
+                            Button {
+                                player.playAll(reco, startAt: reco.firstIndex(of: t) ?? 0, origin: "今日推荐")
+                            } label: {
+                                VStack(alignment: .leading, spacing: 7) {
+                                    CoverArt(seed: t.seed, url: t.cover, size: 118, radius: 14)
+                                    Text(t.title)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundColor(T.ink)
+                                        .lineLimit(1)
+                                    Text("\(t.artist) · \(t.source.label)")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(T.ink2)
+                                        .lineLimit(1)
+                                }
+                                .frame(width: 118, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.bottom, 2)
+                }
+            }
+        }
+    }
+
+    // MARK: - 排行榜
+
+    private var bangSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: "排行榜")
+
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)],
+                spacing: 9
+            ) {
+                ForEach(bangs) { b in
+                    Button { playBang(b) } label: {
+                        bangTile(b)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func bangTile(_ b: BangCard) -> some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(
+                colors: [Color(hex: b.colors[0]), Color(hex: b.colors[1])],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            VStack(alignment: .leading, spacing: 3) {
+                Text(b.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.white)
+                Text(b.subtitle)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.white.opacity(0.72))
+            }
+            .padding(.leading, 12)
+            .padding(.top, 11)
+
+            if busyBang == b.id {
+                ProgressView()
+                    .tint(.white)
+                    .scaleEffect(0.7)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            } else {
+                ZStack {
+                    Circle().fill(Color.white.opacity(0.92)).frame(width: 23, height: 23)
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(Color(hex: b.colors[1]))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 9)
+                .padding(.bottom, 10)
+            }
+        }
+        .frame(height: 58)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: Color.black.opacity(0.12), radius: 6, x: 0, y: 3)
+    }
+
+    // MARK: - 古典入口
+
+    private var classicalEntry: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: "古典专区", action: "全部 ›") { selectedTab = 1 }
+
+            Button { selectedTab = 1 } label: {
+                ZStack(alignment: .leading) {
+                    LinearGradient(
+                        colors: [Color(hex: 0x1A2A63), Color(hex: 0x2B2058), Color(hex: 0x40203F)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                    HStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("古典音乐 · 1,280 首")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundColor(.white)
+                            Text("巴赫 / 莫扎特 / 肖邦 / 德彪西")
+                                .font(.system(size: 11))
+                                .foregroundColor(.white.opacity(0.6))
+                        }
+                        Spacer()
+                        Image(systemName: "moon.stars.fill")
+                            .font(.system(size: 26))
+                            .foregroundColor(T.goldSoft.opacity(0.85))
+                            .padding(.trailing, 14)
+                    }
+                    .padding(.horizontal, 14)
+                }
+                .frame(height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - 最近在听
+
+    private var recentSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: "最近在听")
+            if lib.recents.isEmpty {
+                EmptyHint(text: "还没有播放记录，随便点一首开始")
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(lib.recents.prefix(4).enumerated()), id: \.offset) { idx, t in
+                        Button {
+                            player.playAll(lib.recents, startAt: idx, origin: "最近在听")
+                        } label: {
+                            HStack(spacing: 11) {
+                                CoverArt(seed: t.seed, url: t.cover, size: 42, radius: 10)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(t.title)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(T.ink)
+                                        .lineLimit(1)
+                                    Text("\(t.artist) · \(t.source.label)")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(T.ink2)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Text(fmtTime(t.duration))
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(T.ink3)
+                            }
+                            .padding(.vertical, 7)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .background(T.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .shadow(color: Color.black.opacity(0.05), radius: 3, x: 0, y: 1)
+            }
+        }
+    }
+
+    // MARK: - 数据
+
+    @MainActor
+    private func loadReco(force: Bool = false) async {
+        if loadingReco { return }
+        loadingReco = true
+        defer { loadingReco = false }
+
+        async let a = KuwoAPI.bang(16, limit: 40)
+        async let b = KuwoAPI.bang(17, limit: 40)
+        async let c = KuwoAPI.bang(93, limit: 40)
+
+        let r1 = (try? await a) ?? []
+        let r2 = (try? await b) ?? []
+        let r3 = (try? await c) ?? []
+
+        var pool = r1 + r2 + r3
+        var seen = Set<String>()
+        pool = pool.filter { seen.insert($0.uid).inserted }
+
+        // 排除最近听过的，保证“每次打开都不一样”
+        let recent = lib.recentIDs
+        let fresh = pool.filter { !recent.contains($0.uid) }
+        let base = fresh.count >= 6 ? fresh : pool
+
+        var picked: [Track] = []
+        var pickedIDs = Set<String>()
+        var shuffled = base.shuffled()
+        var guardCount = 0
+        while picked.count < 6 && !shuffled.isEmpty && guardCount < 200 {
+            guardCount += 1
+            let t = shuffled.removeFirst()
+            if pickedIDs.insert(t.uid).inserted { picked.append(t) }
+        }
+        reco = picked
+    }
+
+    @MainActor
+    private func playBang(_ b: BangCard) {
+        busyBang = b.id
+        Task {
+            var list: [Track] = []
+            if b.id == 0 {
+                if reco.isEmpty { await loadReco(force: true) }
+                var pool = reco
+                async let a = KuwoAPI.bang(16, limit: 60)
+                async let c = KuwoAPI.bang(93, limit: 60)
+                pool += ((try? await a) ?? []) + ((try? await c) ?? [])
+                var seen = Set<String>()
+                list = pool.filter { seen.insert($0.uid).inserted }
+            } else {
+                list = (try? await KuwoAPI.bang(b.id, limit: 100)) ?? []
+            }
+
+            busyBang = nil
+            guard !list.isEmpty else {
+                lib.toast = "榜单取不到：\(String(Net.lastError.prefix(40)))"
+                return
+            }
+            let shuffled = list.shuffled()
+            player.playAll(shuffled, startAt: 0, origin: b.title)
+        }
+    }
+}

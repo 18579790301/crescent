@@ -1,0 +1,16 @@
+# macOS / Xcode
+.DS_Store
+build/
+DerivedData/
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+
+# 设计稿中间产物（保留 html 源）
+_design/*.png
+_design/*_raw.png
+_design/_probe.*
+
+# 本地产物
+*.ipa
+*.xcarchive

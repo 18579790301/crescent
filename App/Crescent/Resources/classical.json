@@ -1,0 +1,63 @@
+[
+  { "composer": "巴赫", "title": "G 弦上的咏叹调", "hint": "Air on the G String 巴赫", "era": "巴洛克" },
+  { "composer": "巴赫", "title": "无伴奏大提琴组曲 第一号 前奏曲", "hint": "Cello Suite No.1 Prelude 巴赫", "era": "巴洛克" },
+  { "composer": "巴赫", "title": "布兰登堡协奏曲 第三号", "hint": "Brandenburg Concerto No.3 巴赫", "era": "巴洛克" },
+  { "composer": "巴赫", "title": "平均律 C 大调前奏曲", "hint": "Prelude in C Major 巴赫", "era": "巴洛克" },
+  { "composer": "巴赫", "title": "小步舞曲", "hint": "Minuet 巴赫", "era": "巴洛克" },
+  { "composer": "巴赫", "title": "耶稣，世人仰望的喜悦", "hint": "Jesu Joy of Man's Desiring 巴赫", "era": "巴洛克" },
+
+  { "composer": "莫扎特", "title": "弦乐小夜曲", "hint": "Eine kleine Nachtmusik 莫扎特", "era": "古典" },
+  { "composer": "莫扎特", "title": "土耳其进行曲", "hint": "Turkish March 莫扎特", "era": "古典" },
+  { "composer": "莫扎特", "title": "第 21 号钢琴协奏曲 第二乐章", "hint": "Piano Concerto No.21 莫扎特", "era": "古典" },
+  { "composer": "莫扎特", "title": "安魂曲 落泪之日", "hint": "Lacrimosa 莫扎特", "era": "古典" },
+  { "composer": "莫扎特", "title": "第 40 号交响曲", "hint": "Symphony No.40 莫扎特", "era": "古典" },
+  { "composer": "莫扎特", "title": "摇篮曲", "hint": "Lullaby 莫扎特", "era": "古典" },
+
+  { "composer": "贝多芬", "title": "月光奏鸣曲 第一乐章", "hint": "Moonlight Sonata 贝多芬", "era": "古典" },
+  { "composer": "贝多芬", "title": "致爱丽丝", "hint": "Für Elise 贝多芬", "era": "古典" },
+  { "composer": "贝多芬", "title": "第五交响曲 命运", "hint": "Symphony No.5 贝多芬", "era": "古典" },
+  { "composer": "贝多芬", "title": "第九交响曲 欢乐颂", "hint": "Ode to Joy 贝多芬", "era": "古典" },
+  { "composer": "贝多芬", "title": "春天奏鸣曲", "hint": "Spring Sonata 贝多芬", "era": "古典" },
+  { "composer": "贝多芬", "title": "悲怆奏鸣曲 第二乐章", "hint": "Pathetique 贝多芬", "era": "古典" },
+
+  { "composer": "肖邦", "title": "夜曲 Op.9 No.2", "hint": "Nocturne Op.9 No.2 肖邦", "era": "浪漫" },
+  { "composer": "肖邦", "title": "降 E 大调夜曲", "hint": "Nocturne in E flat 肖邦", "era": "浪漫" },
+  { "composer": "肖邦", "title": "幻想即兴曲", "hint": "Fantaisie-Impromptu 肖邦", "era": "浪漫" },
+  { "composer": "肖邦", "title": "雨滴前奏曲", "hint": "Raindrop Prelude 肖邦", "era": "浪漫" },
+  { "composer": "肖邦", "title": "离别练习曲", "hint": "Etude Op.10 No.3 肖邦", "era": "浪漫" },
+  { "composer": "肖邦", "title": "第一号叙事曲", "hint": "Ballade No.1 肖邦", "era": "浪漫" },
+
+  { "composer": "德彪西", "title": "月光", "hint": "Clair de Lune 德彪西", "era": "印象" },
+  { "composer": "德彪西", "title": "亚麻色头发的少女", "hint": "La fille aux cheveux de lin 德彪西", "era": "印象" },
+  { "composer": "德彪西", "title": "大海", "hint": "La Mer 德彪西", "era": "印象" },
+  { "composer": "德彪西", "title": "阿拉伯风格曲 第一号", "hint": "Arabesque No.1 德彪西", "era": "印象" },
+  { "composer": "德彪西", "title": "月光 钢琴版", "hint": "Clair de Lune Piano 德彪西", "era": "印象" },
+
+  { "composer": "维瓦尔第", "title": "四季 春", "hint": "Vivaldi Spring Four Seasons", "era": "巴洛克" },
+  { "composer": "维瓦尔第", "title": "四季 冬", "hint": "Vivaldi Winter Four Seasons", "era": "巴洛克" },
+  { "composer": "维瓦尔第", "title": "四季 夏", "hint": "Vivaldi Summer Four Seasons", "era": "巴洛克" },
+
+  { "composer": "柴可夫斯基", "title": "天鹅湖 场景", "hint": "Swan Lake 柴可夫斯基", "era": "浪漫" },
+  { "composer": "柴可夫斯基", "title": "胡桃夹子 花之圆舞曲", "hint": "Waltz of the Flowers 柴可夫斯基", "era": "浪漫" },
+  { "composer": "柴可夫斯基", "title": "六月 船歌", "hint": "Barcarolle 柴可夫斯基", "era": "浪漫" },
+
+  { "composer": "拉赫玛尼诺夫", "title": "帕格尼尼主题狂想曲", "hint": "Rhapsody on a Theme of Paganini 拉赫玛尼诺夫", "era": "浪漫" },
+  { "composer": "拉赫玛尼诺夫", "title": "第二钢琴协奏曲 第二乐章", "hint": "Piano Concerto No.2 拉赫玛尼诺夫", "era": "浪漫" },
+
+  { "composer": "舒伯特", "title": "小夜曲", "hint": "Serenade 舒伯特", "era": "浪漫" },
+  { "composer": "舒伯特", "title": "圣母颂", "hint": "Ave Maria 舒伯特", "era": "浪漫" },
+
+  { "composer": "帕赫贝尔", "title": "D 大调卡农", "hint": "Canon in D 帕赫贝尔", "era": "巴洛克" },
+
+  { "composer": "勃拉姆斯", "title": "摇篮曲", "hint": "Brahms Lullaby", "era": "浪漫" },
+  { "composer": "勃拉姆斯", "title": "匈牙利舞曲 第五号", "hint": "Hungarian Dance No.5 勃拉姆斯", "era": "浪漫" },
+
+  { "composer": "李斯特", "title": "爱之梦", "hint": "Liebestraum 李斯特", "era": "浪漫" },
+  { "composer": "李斯特", "title": "匈牙利狂想曲 第二号", "hint": "Hungarian Rhapsody No.2 李斯特", "era": "浪漫" },
+
+  { "composer": "圣桑", "title": "天鹅", "hint": "Le Cygne 圣桑", "era": "浪漫" },
+  { "composer": "格里格", "title": "培尔金特 晨曲", "hint": "Morning Mood 格里格", "era": "浪漫" },
+  { "composer": "阿尔比诺尼", "title": "柔板", "hint": "Adagio in G minor 阿尔比诺尼", "era": "巴洛克" },
+  { "composer": "门德尔松", "title": "春之歌", "hint": "Spring Song 门德尔松", "era": "浪漫" },
+  { "composer": "门德尔松", "title": "婚礼进行曲", "hint": "Wedding March 门德尔松", "era": "浪漫" }
+]

@@ -1,0 +1,406 @@
+import SwiftUI
+
+struct PlayerView: View {
+    @EnvironmentObject var player: PlayerEngine
+    @EnvironmentObject var lib: Library
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var dragValue: Double = 0
+    @State private var isDragging = false
+    @State private var showPicker = false
+    @State private var showQueue = false
+    @State private var showLyrics = false
+
+    var body: some View {
+        ZStack {
+            T.dark.ignoresSafeArea()
+            ambient.ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                head
+                if let track = player.current {
+                    mainContent(track)
+                } else {
+                    Spacer()
+                    Text("还没有在播放的歌")
+                        .font(.system(size: 14))
+                        .foregroundColor(.white.opacity(0.45))
+                    Spacer()
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $showPicker) { pickerSheet }
+        .sheet(isPresented: $showQueue) { queueSheet }
+        .sheet(isPresented: $showLyrics) { lyricsSheet }
+    }
+
+    // MARK: - 背景光晕
+
+    private var ambient: some View {
+        ZStack {
+            Circle()
+                .fill(Color(hex: 0x5B3B8C).opacity(0.55))
+                .frame(width: 320, height: 320)
+                .blur(radius: 80)
+                .offset(y: -180)
+            Circle()
+                .fill(Color(hex: 0x8C6A2E).opacity(0.3))
+                .frame(width: 260, height: 260)
+                .blur(radius: 90)
+                .offset(x: 90, y: 220)
+        }
+    }
+
+    // MARK: - 顶栏
+
+    private var head: some View {
+        HStack {
+            Button {
+                dismissPlayer()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.85))
+                    .frame(width: 34, height: 34)
+            }
+            Spacer()
+            Text("正在播放")
+                .font(.system(size: 11.5, weight: .medium))
+                .tracking(1.6)
+                .foregroundColor(.white.opacity(0.45))
+            Spacer()
+            Menu {
+                Button(player.shuffle ? "关闭随机播放" : "开启随机播放") {
+                    player.setShuffle(!player.shuffle)
+                }
+                Button("切换到\(nextModeLabel)") { player.cycleMode() }
+                Button("重新连接音源") { player.reload() }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.85))
+                    .frame(width: 34, height: 34)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+    }
+
+    private var nextModeLabel: String {
+        switch player.mode {
+        case .order: return "列表循环"
+        case .loop: return "单曲循环"
+        case .single: return "顺序播放"
+        }
+    }
+
+    // MARK: - 主体
+
+    private func mainContent(_ track: Track) -> some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 8)
+
+            ZStack(alignment: .bottomTrailing) {
+                CoverArt(seed: track.seed, url: track.cover, size: 296, radius: 22)
+                    .shadow(color: .black.opacity(0.5), radius: 30, x: 0, y: 20)
+                if player.isLoading {
+                    ProgressView()
+                        .tint(.white)
+                        .padding(12)
+                }
+            }
+
+            Spacer(minLength: 16)
+
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(track.title)
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Text(subtitle(track))
+                        .font(.system(size: 12.5))
+                        .foregroundColor(.white.opacity(0.5))
+                        .lineLimit(1)
+                }
+                Spacer()
+                Button {
+                    lib.toggleFavorite(track)
+                } label: {
+                    Image(systemName: lib.isFavorite(track) ? "heart.fill" : "heart")
+                        .font(.system(size: 21))
+                        .foregroundColor(lib.isFavorite(track) ? T.goldSoft : .white.opacity(0.4))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 26)
+            .padding(.top, 22)
+
+            progressBar
+            controls
+            bottomBar(track)
+
+            Spacer(minLength: 10)
+        }
+    }
+
+    private func subtitle(_ t: Track) -> String {
+        var parts: [String] = []
+        if !t.artist.isEmpty { parts.append(t.artist) }
+        if !t.album.isEmpty { parts.append(t.album) }
+        parts.append(t.source.label)
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: - 进度
+
+    private var progressBar: some View {
+        VStack(spacing: 2) {
+            Slider(
+                value: Binding(
+                    get: { isDragging ? dragValue : min(player.progress, max(player.duration, 1)) },
+                    set: { dragValue = $0 }
+                ),
+                in: 0...max(player.duration, 1),
+                onEditingChanged: { editing in
+                    if editing {
+                        isDragging = true
+                        dragValue = player.progress
+                    } else {
+                        player.seek(to: dragValue)
+                        isDragging = false
+                    }
+                }
+            )
+            .tint(.white)
+
+            HStack {
+                Text(fmtTime(isDragging ? dragValue : player.progress))
+                Spacer()
+                Text(fmtTime(player.duration))
+            }
+            .font(.system(size: 11))
+            .foregroundColor(.white.opacity(0.45))
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 12)
+    }
+
+    // MARK: - 控制
+
+    private var controls: some View {
+        HStack {
+            Button {
+                player.setShuffle(!player.shuffle)
+            } label: {
+                VStack(spacing: 4) {
+                    Image(systemName: "shuffle")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundColor(player.shuffle ? T.goldSoft : .white.opacity(0.32))
+                    Circle()
+                        .fill(player.shuffle ? T.goldSoft : .clear)
+                        .frame(width: 4, height: 4)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button { player.prev() } label: {
+                Image(systemName: "backward.fill")
+                    .font(.system(size: 24))
+                    .foregroundColor(.white.opacity(0.9))
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button {
+                player.toggle()
+            } label: {
+                ZStack {
+                    Circle().fill(Color.white).frame(width: 66, height: 66)
+                    if player.isLoading {
+                        ProgressView().tint(Color(hex: 0x14151C))
+                    } else {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 25, weight: .semibold))
+                            .foregroundColor(Color(hex: 0x14151C))
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button { player.next() } label: {
+                Image(systemName: "forward.fill")
+                    .font(.system(size: 24))
+                    .foregroundColor(.white.opacity(0.9))
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button { player.cycleMode() } label: {
+                VStack(spacing: 4) {
+                    Image(systemName: modeIcon)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundColor(.white.opacity(0.32))
+                    Circle()
+                        .fill(player.mode == .order ? .clear : T.goldSoft)
+                        .frame(width: 4, height: 4)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 30)
+        .padding(.top, 22)
+    }
+
+    private var modeIcon: String {
+        switch player.mode {
+        case .order: return "arrow.right"
+        case .loop: return "repeat"
+        case .single: return "repeat.1"
+        }
+    }
+
+    // MARK: - 底部四项
+
+    private func bottomBar(_ track: Track) -> some View {
+        HStack {
+            barItem("plus.circle", "加入歌单") { showPicker = true }
+            barItem("arrow.triangle.2.circlepath", "换源") {
+                player.reload()
+                lib.toast = "正在重新连接音源"
+            }
+            barItem("list.bullet", "播放队列") { showQueue = true }
+            barItem("text.quote", "歌词") { showLyrics = true }
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 30)
+    }
+
+    private func barItem(_ icon: String, _ text: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .regular))
+                Text(text).font(.system(size: 10))
+            }
+            .foregroundColor(.white.opacity(0.6))
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 歌单选择
+
+    private var pickerSheet: some View {
+        NavigationStack {
+            List {
+                ForEach(lib.playlists) { pl in
+                    Button {
+                        if let t = player.current { lib.add(t, to: pl.id) }
+                        showPicker = false
+                    } label: {
+                        HStack {
+                            Text(pl.name)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundColor(T.ink)
+                            Spacer()
+                            Text("\(pl.tracks.count) 首")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(T.ink2)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("加入歌单")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") { showPicker = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    // MARK: - 队列
+
+    private var queueSheet: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(Array(player.queue.enumerated()), id: \.offset) { idx, t in
+                        Button {
+                            player.play(track: t, in: player.queue, origin: "队列")
+                        } label: {
+                            HStack(spacing: 10) {
+                                CoverArt(seed: t.seed, url: t.cover, size: 36, radius: 9)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(t.title)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(idx == player.index ? T.gold : T.ink)
+                                        .lineLimit(1)
+                                    Text(t.artist)
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(T.ink2)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                            }
+                        }
+                    }
+                } header: {
+                    Text("\(player.queue.count) 首 · \(player.playOrigin)")
+                }
+            }
+            .navigationTitle("播放队列")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(player.shuffle ? "随机：开" : "随机：关") {
+                        player.setShuffle(!player.shuffle)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") { showQueue = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    // MARK: - 歌词
+
+    private var lyricsSheet: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let t = player.current {
+                    Text(t.title)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(T.ink)
+                    Text("\(t.artist) · \(t.source.label)")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(T.ink2)
+                    HLine()
+                    Text("这一个版本的歌词接口还没接上。\n目前可以正常听歌、收藏、加歌单、随机播放；歌词会在下一个版本补上。")
+                        .font(.system(size: 13.5))
+                        .foregroundColor(T.ink2)
+                        .lineSpacing(5)
+                        .padding(.top, 6)
+                }
+            }
+            .padding(20)
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func dismissPlayer() {
+        dismiss()
+    }
+}

@@ -1,0 +1,12 @@
+name: Probe runners
+on: workflow_dispatch
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Say hi
+        run: |
+          echo "ubuntu runner is alive"
+          uname -a

@@ -1,0 +1,51 @@
+workflows:
+  ios-unsigned:
+    name: Build unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      vars:
+        XCODE_SCHEME: "Crescent"
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen || true
+          xcodegen --version
+      - name: Generate Xcode project
+        script: |
+          cd App
+          xcodegen generate
+          ls -la
+      - name: Archive unsigned app
+        script: |
+          cd App
+          xcodebuild \
+            -project Crescent.xcodeproj \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Crescent.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ENABLE_BITCODE=NO \
+            archive
+      - name: Package into unsigned IPA
+        script: |
+          cd App/build
+          mkdir -p Payload
+          cp -R Crescent.xcarchive/Products/Applications/Crescent.app Payload/
+          zip -qry Crescent-unsigned.ipa Payload
+          ls -lh Crescent-unsigned.ipa
+    artifacts:
+      - App/build/Crescent-unsigned.ipa
+      - App/build/*.ipa
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.app

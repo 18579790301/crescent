@@ -1,0 +1,62 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-13
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          ls /Applications | grep Xcode || true
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: App
+        run: xcodegen generate
+
+      - name: Archive (unsigned)
+        working-directory: App
+        run: |
+          set -e
+          xcodebuild \
+            -project Crescent.xcodeproj \
+            -scheme Crescent \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Crescent.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ENABLE_BITCODE=NO \
+            archive
+
+      - name: Package into unsigned IPA
+        working-directory: App
+        run: |
+          set -e
+          mkdir -p build/Payload
+          cp -R build/Crescent.xcarchive/Products/Applications/Crescent.app build/Payload/
+          cd build
+          zip -qry Crescent-unsigned.ipa Payload
+          ls -lh Crescent-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Crescent-unsigned-ipa
+          path: App/build/Crescent-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

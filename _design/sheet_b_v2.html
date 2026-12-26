@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<link rel="stylesheet" href="design.css">
+<style>
+  html{background:#FF00FF} body{background:#EDEDF1;width:1338px}
+  .a1{background:linear-gradient(150deg,#1A2A63 0%,#2B2058 55%,#40203F 100%)}
+  .b2{background:linear-gradient(150deg,#5B3B8C 0%,#3A2A6E 55%,#1E1B45 100%)}
+  .b1{background:linear-gradient(150deg,#C2563F 0%,#8A2E3C 55%,#3E1230 100%)}
+  .b4{background:linear-gradient(150deg,#8C6A2E 0%,#5E441C 55%,#2A1D0C 100%)}
+  .b3{background:linear-gradient(150deg,#1E6E8C 0%,#15506B 55%,#0D2A3E 100%)}
+  .glow{position:absolute;left:50%;top:150px;transform:translateX(-50%);width:330px;height:330px;
+    border-radius:50%;filter:blur(70px);opacity:.5}
+  .npHead .t{font-size:11.5px;letter-spacing:1.6px;color:rgba(255,255,255,.45)}
+  .iconbtn{width:32px;height:32px;display:flex;align-items:center;justify-content:center}
+  .ctrlb{width:34px;height:34px;display:flex;align-items:center;justify-content:center}
+  .prof{display:flex;align-items:center;gap:14px;padding:6px 0 0}
+  .prof .av{width:62px;height:62px;border-radius:50%;background:linear-gradient(145deg,#2A3560,#151B33);
+    display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(21,27,51,.28)}
+  .prof .nm{font-size:19px;font-weight:700}
+  .prof .ds{font-size:11.5px;color:var(--ink2);margin-top:4px}
+  .stat{display:flex;background:#fff;border-radius:16px;padding:14px 0;margin-top:14px;
+    box-shadow:0 1px 3px rgba(16,17,24,.05)}
+  .stat .it{flex:1;text-align:center;position:relative}
+  .stat .it+.it:before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:.5px;background:var(--line)}
+  .stat .v{font-size:18px;font-weight:700}
+  .stat .k{font-size:11px;color:var(--ink2);margin-top:3px}
+  .clearcard{background:#fff;border-radius:16px;padding:15px 16px;margin-top:12px;
+    box-shadow:0 1px 3px rgba(16,17,24,.05)}
+  .clearcard .h{display:flex;align-items:center;justify-content:space-between}
+  .clearcard .h .l{font-size:14.5px;font-weight:650}
+  .clearcard .h .v{font-size:12.5px;color:var(--gold);font-weight:600}
+  .clearcard .d{font-size:11.5px;color:var(--ink2);margin-top:7px;line-height:1.55}
+  .clearcard .b{height:38px;border-radius:11px;background:#F4F4F8;display:flex;align-items:center;
+    justify-content:center;font-size:13px;font-weight:600;margin-top:12px;color:#E23B3B}
+  .addpl{display:flex;align-items:center;gap:13px;height:58px}
+  .addpl .sq{width:46px;height:46px;border-radius:12px;border:1.4px dashed #C9C9D2;
+    display:flex;align-items:center;justify-content:center;color:#A0A0A8;font-size:20px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.4v13.2c0 .8.9 1.3 1.6.9l10.2-6.6c.6-.4.6-1.3 0-1.7L9.6 4.5c-.7-.4-1.6.1-1.6.9z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="7" y="5" width="3.8" height="14" rx="1.6" fill="currentColor" stroke="none"/><rect x="13.2" y="5" width="3.8" height="14" rx="1.6" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18.5 5.6v12.8c0 .7-.8 1.1-1.3.7l-8-6.4a.9.9 0 010-1.4l8-6.4c.5-.4 1.3 0 1.3.7z" fill="currentColor" stroke="none"/><rect x="4.6" y="5.4" width="2.6" height="13.2" rx="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M5.5 5.6v12.8c0 .7.8 1.1 1.3.7l8-6.4a.9.9 0 000-1.4l-8-6.4c-.5-.4-1.3 0-1.3.7z" fill="currentColor" stroke="none"/><rect x="16.8" y="5.4" width="2.6" height="13.2" rx="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 7h11M4 12h11M4 17h8"/><circle cx="18.2" cy="16.6" r="2.4" fill="currentColor" stroke="none"/><path d="M20.6 16.6V9.4l-3.2 1" stroke-width="1.6"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><circle cx="7.4" cy="17.6" r="2.6"/><circle cx="17.4" cy="15.6" r="2.6"/><path d="M10 17.6V6.8l10-2v10.8"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M15.4 8.6l-1.7 5.1-5.1 1.7 1.7-5.1z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.6"/><path d="M4.8 20c.9-3.6 3.8-5.6 7.2-5.6s6.3 2 7.2 5.6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.4v9.2M7.4 12h9.2"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.2A3.9 3.9 0 0112 8.4 3.9 3.9 0 0119 10.8C19 15.6 12 20 12 20z"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.4" r="7.4"/><path d="M12 9.6v3.8l2.4 1.6M9.4 3.4h5.2"/></symbol>
+  <symbol id="i-source" viewBox="0 0 24 24"><path d="M4 9.4a10 10 0 0116 0M7 13a6 6 0 0110 0"/><circle cx="12" cy="18.2" r="1.9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16.8 3.4h3.8v3.8"/><path d="M3.4 20.6L20.6 3.4"/><path d="M20.6 16.8v3.8h-3.8"/><path d="M14.6 14.6l6 6"/><path d="M3.4 3.4l4.8 4.8"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M4.4 12a7.6 7.6 0 017.6-7.6h4.4"/><path d="M14.4 2.2l2.6 2.2-2.6 2.2"/><path d="M19.6 12a7.6 7.6 0 01-7.6 7.6H7.6"/><path d="M9.6 21.8L7 19.6l2.6-2.2"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4.2L19 9.2a2.1 2.1 0 000-3l-1.2-1.2a2.1 2.1 0 00-3 0L4 15.8z"/></symbol>
+</defs></svg>
+
+<div class="sheet">
+  <div class="cap">弦月 Crescent · iPhone 12 设计稿 ②<span>正在播放 / 歌单 / 我的</span></div>
+  <div class="row">
+
+    <!-- ① 正在播放 -->
+    <div class="phone">
+      <div class="notch"></div>
+      <div class="screen dark" style="position:relative;overflow:hidden">
+        <div class="glow b2"></div>
+        <div class="statusbar" style="color:#fff;position:relative;z-index:2">
+          <span>9:41</span>
+          <span class="sbR">
+            <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7.2" width="2.6" height="3.6" rx=".9"/><rect x="4.6" y="5.2" width="2.6" height="5.6" rx=".9"/><rect x="9.2" y="2.8" width="2.6" height="8" rx=".9"/><rect x="13.8" y="0" width="2.6" height="10.8" rx=".9"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1 4.2a10.4 10.4 0 0114 0"/><path d="M3.6 6.9a6.6 6.6 0 018.8 0"/><path d="M6.2 9.5a2.9 2.9 0 013.6 0"/></svg>
+            <svg width="25" height="12" viewBox="0 0 25 12" fill="none"><rect x=".6" y=".6" width="20.8" height="10.8" rx="3.2" stroke="currentColor" stroke-opacity=".38" stroke-width="1.2"/><rect x="2.4" y="2.4" width="15" height="7.2" rx="2" fill="currentColor"/><path d="M23 4.2v3.6a2.4 2.4 0 000-3.6z" fill="currentColor" fill-opacity=".38"/></svg>
+          </span>
+        </div>
+        <div class="npHead" style="position:relative;z-index:2;margin-top:6px">
+          <div class="iconbtn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-down"/></svg></div>
+          <div class="t">正在播放</div>
+          <div class="iconbtn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h9"/></svg></div>
+        </div>
+        <div class="pad" style="position:relative;z-index:2;margin-top:16px">
+          <div class="bigcov b2">
+            <svg viewBox="0 0 100 100" style="width:100%;height:100%">
+              <g fill="none" stroke="#E3D6FF" stroke-width="2.4" stroke-linecap="round" opacity=".75">
+                <path d="M10 60c14-22 26 8 38-8s24-26 44-14"/>
+                <path d="M10 74c14-22 26 8 38-8s24-26 44-14"/>
+              </g>
+              <g fill="#F1E9FF" opacity=".8"><circle cx="26" cy="28" r="1.8"/><circle cx="78" cy="24" r="1.4"/><circle cx="66" cy="86" r="1.6"/></g>
+            </svg>
+          </div>
+        </div>
+        <div class="pad" style="position:relative;z-index:2">
+          <div style="display:flex;align-items:flex-end;justify-content:space-between">
+            <div>
+              <div class="npTitle" style="margin-top:22px">晴天</div>
+              <div class="npSub">周杰伦 · 叶惠美 · 网易云</div>
+            </div>
+            <svg class="i" style="width:23px;height:23px;color:rgba(255,255,255,.4);margin-bottom:4px;
+                 fill:none;stroke:currentColor;stroke-width:1.9" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+          </div>
+          <div class="bar"><i></i><b></b></div>
+          <div class="times"><span>1:42</span><span>4:29</span></div>
+          <div class="ctrl">
+            <div class="ctrlb" style="position:relative"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#E9C178" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-shuffle"/></svg><i style="position:absolute;bottom:-7px;left:50%;transform:translateX(-50%);width:4px;height:4px;border-radius:50%;background:#E9C178"></i></div>
+            <div class="ctrlb"><svg width="26" height="26" class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="none"><use href="#i-prev"/></svg></div>
+            <div class="pbtn"><svg width="24" height="24" viewBox="0 0 24 24" style="color:#14151C"><use href="#i-pause"/></svg></div>
+            <div class="ctrlb"><svg width="26" height="26" class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="none"><use href="#i-next"/></svg></div>
+            <div class="ctrlb"><svg width="19" height="19" class="ic dim" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><use href="#i-timer"/></svg></div>
+          </div>
+          <div class="npFoot" style="margin-top:40px">
+            <div class="it"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><use href="#i-plus"/></svg>加入歌单</div>
+            <div class="it"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><use href="#i-source"/></svg>换源</div>
+            <div class="it"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><use href="#i-list"/></svg>播放队列</div>
+            <div class="it"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><use href="#i-note"/></svg>歌词</div>
+          </div>
+        </div>
+        <div class="homeind" style="background:rgba(255,255,255,.4)"></div>
+      </div>
+    </div>
+
+    <!-- ② 歌单 -->
+    <div class="phone">
+      <div class="notch"></div>
+      <div class="screen">
+        <div class="statusbar">
+          <span>9:41</span>
+          <span class="sbR">
+            <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7.2" width="2.6" height="3.6" rx=".9"/><rect x="4.6" y="5.2" width="2.6" height="5.6" rx=".9"/><rect x="9.2" y="2.8" width="2.6" height="8" rx=".9"/><rect x="13.8" y="0" width="2.6" height="10.8" rx=".9"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1 4.2a10.4 10.4 0 0114 0"/><path d="M3.6 6.9a6.6 6.6 0 018.8 0"/><path d="M6.2 9.5a2.9 2.9 0 013.6 0"/></svg>
+            <svg width="25" height="12" viewBox="0 0 25 12" fill="none"><rect x=".6" y=".6" width="20.8" height="10.8" rx="3.2" stroke="currentColor" stroke-opacity=".38" stroke-width="1.2"/><rect x="2.4" y="2.4" width="15" height="7.2" rx="2" fill="currentColor"/><path d="M23 4.2v3.6a2.4 2.4 0 000-3.6z" fill="currentColor" fill-opacity=".38"/></svg>
+          </span>
+        </div>
+        <div class="pad" style="display:flex;align-items:flex-start;justify-content:space-between">
+          <div>
+            <div class="h1">歌单</div>
+            <div class="sub" style="margin-top:5px">5 个歌单 · 187 首</div>
+          </div>
+          <div class="iconbtn" style="color:#3A3A40"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><use href="#i-plus"/></svg></div>
+        </div>
+        <div class="pad" style="margin-top:6px">
+          <div class="card" style="padding:0 14px">
+            <div class="li playing" style="height:70px;border-bottom:.5px solid #E9E9EE;margin:0 -14px;padding:0 24px;border-radius:0">
+              <div class="cov b2" style="width:48px;height:48px"><svg viewBox="0 0 100 100" fill="none" stroke="#E3D6FF" stroke-width="3" stroke-linecap="round" opacity=".8"><path d="M12 62c12-18 22 6 34-8s20-24 42-14"/><path d="M12 76c12-18 22 6 34-8s20-24 42-14"/></svg></div>
+              <div class="txt"><div class="tt" style="color:var(--gold,#C08A3E);font-weight:600">全部音乐</div><div class="ss">187 首 · 正在播放</div></div>
+              <div class="dur" style="display:flex;align-items:center;gap:2px">
+                <span style="width:3px;height:9px;background:#C08A3E;border-radius:2px"></span>
+                <span style="width:3px;height:14px;background:#C08A3E;border-radius:2px"></span>
+                <span style="width:3px;height:6px;background:#C08A3E;border-radius:2px"></span>
+              </div>
+            </div>
+            <div class="li" style="height:70px;border-bottom:.5px solid #E9E9EE">
+              <div class="cov b1" style="width:48px;height:48px"><svg viewBox="0 0 100 100"><path d="M50 74s-22-13-22-29a12 12 0 0122-7 12 12 0 0122 7c0 16-22 29-22 29z" fill="#FFD9C8" fill-opacity=".9"/></svg></div>
+              <div class="txt"><div class="tt">我喜欢的音乐</div><div class="ss">42 首 · 点右「…」可编辑</div></div>
+              <div class="dur">›</div>
+            </div>
+            <div class="li" style="height:70px;border-bottom:.5px solid #E9E9EE">
+              <div class="cov a1" style="width:48px;height:48px"><svg viewBox="0 0 100 100"><defs><mask id="p1"><rect width="100" height="100" fill="#fff"/><circle cx="58" cy="42" r="24" fill="#000"/></mask></defs><circle cx="46" cy="50" r="27" fill="#EBC57E" mask="url(#p1)"/></svg></div>
+              <div class="txt"><div class="tt">深夜钢琴</div><div class="ss">24 首 · 古典 · 肖邦 / 德彪西</div></div>
+              <div class="dur">›</div>
+            </div>
+            <div class="li" style="height:70px;border-bottom:.5px solid #E9E9EE">
+              <div class="cov b3" style="width:48px;height:48px"><svg viewBox="0 0 100 100" fill="none" stroke="#CFF0FF" stroke-width="2.6"><circle cx="50" cy="50" r="24"/><circle cx="50" cy="50" r="3" fill="#CFF0FF" stroke="none"/></svg></div>
+              <div class="txt"><div class="tt">通勤随机</div><div class="ss">60 首 · 每天自动换</div></div>
+              <div class="dur">›</div>
+            </div>
+            <div class="li" style="height:70px">
+              <div class="cov b4" style="width:48px;height:48px"><svg viewBox="0 0 100 100" fill="none" stroke="#F0DCB8" stroke-width="2.6" stroke-linecap="round" opacity=".8"><path d="M20 66c10-26 24-8 30-22s18-14 32-6"/></svg></div>
+              <div class="txt"><div class="tt">弦乐练习</div><div class="ss">35 首 · 小提琴 / 大提琴</div></div>
+              <div class="dur">›</div>
+            </div>
+          </div>
+        </div>
+        <div class="pad" style="margin-top:14px">
+          <div class="card" style="padding:0 14px">
+            <div class="addpl">
+              <div class="sq">+</div>
+              <div class="txt" style="flex:1"><div class="tt" style="font-size:14px;font-weight:560">新建歌单</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="pad" style="margin-top:14px">
+          <div class="hint">播放任意一首歌时，点「加入歌单」即可存进这里；清缓存不会删除歌单。</div>
+        </div>
+        <div class="dock">
+          <div class="mini">
+            <div class="cov b2"><svg viewBox="0 0 100 100" fill="none" stroke="#E3D6FF" stroke-width="3" stroke-linecap="round" opacity=".8"><path d="M14 58c14-20 24 6 36-8s22-24 40-14"/></svg></div>
+            <div class="txt" style="flex:1;min-width:0">
+              <div class="t">晴天</div><div class="s">周杰伦</div>
+            </div>
+            <svg class="i" style="width:20px;height:20px;color:#2B2B33"><use href="#i-pause"/></svg>
+            <svg class="i" style="width:20px;height:20px;color:#2B2B33"><use href="#i-next"/></svg>
+          </div>
+          <div class="tabbar">
+            <div class="tab"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><use href="#i-compass"/></svg>发现</div>
+            <div class="tab"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><use href="#i-note"/></svg>古典</div>
+            <div class="tab on"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><use href="#i-list"/></svg>歌单</div>
+            <div class="tab"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><use href="#i-user"/></svg>我的</div>
+          </div>
+        </div>
+        <div class="homeind"></div>
+      </div>
+    </div>
+
+    <!-- ③ 我的 -->
+    <div class="phone">
+      <div class="notch"></div>
+      <div class="screen">
+        <div class="statusbar">
+          <span>9:41</span>
+          <span class="sbR">
+            <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7.2" width="2.6" height="3.6" rx=".9"/><rect x="4.6" y="5.2" width="2.6" height="5.6" rx=".9"/><rect x="9.2" y="2.8" width="2.6" height="8" rx=".9"/><rect x="13.8" y="0" width="2.6" height="10.8" rx=".9"/></svg>
+            <svg width="15" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1 4.2a10.4 10.4 0 0114 0"/><path d="M3.6 6.9a6.6 6.6 0 018.8 0"/><path d="M6.2 9.5a2.9 2.9 0 013.6 0"/></svg>
+            <svg width="25" height="12" viewBox="0 0 25 12" fill="none"><rect x=".6" y=".6" width="20.8" height="10.8" rx="3.2" stroke="currentColor" stroke-opacity=".38" stroke-width="1.2"/><rect x="2.4" y="2.4" width="15" height="7.2" rx="2" fill="currentColor"/><path d="M23 4.2v3.6a2.4 2.4 0 000-3.6z" fill="currentColor" fill-opacity=".38"/></svg>
+          </span>
+        </div>
+        <div class="pad">
+          <div class="prof">
+            <div class="av"><svg width="30" height="30" viewBox="0 0 100 100"><defs><mask id="p2"><rect width="100" height="100" fill="#fff"/><circle cx="60" cy="40" r="26" fill="#000"/></mask></defs><circle cx="46" cy="50" r="30" fill="#EBC57E" mask="url(#p2)"/></svg></div>
+            <div>
+              <div class="nm">本地用户</div>
+              <div class="ds">弦月 · 1.2.0 · 无需登录</div>
+            </div>
+          </div>
+          <div class="stat">
+            <div class="it"><div class="v">187</div><div class="k">歌单歌曲</div></div>
+            <div class="it"><div class="v">24</div><div class="k">古典收藏</div></div>
+            <div class="it"><div class="v">3</div><div class="k">播放音源</div></div>
+          </div>
+          <div class="clearcard">
+            <div class="h"><div class="l">一键清除缓存</div><div class="v">286 MB</div></div>
+            <div class="d">清掉封面图、试听缓存与临时文件，<b style="color:#33502F">歌单、收藏和播放记录全部保留</b>。</div>
+            <div class="b">立即清理</div>
+          </div>
+          <div class="card" style="margin-top:12px">
+            <div class="setrow"><div class="l">音源管理</div><div class="r">酷我 / 网易云 / 酷狗 <span>›</span></div></div>
+            <div class="setrow"><div class="l">音质偏好</div><div class="r">高品质 <span>›</span></div></div>
+            <div class="setrow"><div class="l">每次打开换一批推荐</div><div class="sw"><i></i></div></div>
+            <div class="setrow"><div class="l">缓存上限</div><div class="r">500 MB <span>›</span></div></div>
+            <div class="setrow"><div class="l">关于弦月</div><div class="r">1.2.0 <span>›</span></div></div>
+          </div>
+        </div>
+        <div class="dock">
+          <div class="mini">
+            <div class="cov b2"><svg viewBox="0 0 100 100" fill="none" stroke="#E3D6FF" stroke-width="3" stroke-linecap="round" opacity=".8"><path d="M14 58c14-20 24 6 36-8s22-24 40-14"/></svg></div>
+            <div class="txt" style="flex:1;min-width:0">
+              <div class="t">晴天</div><div class="s">周杰伦</div>
+            </div>
+            <svg class="i" style="width:20px;height:20px;color:#2B2B33"><use href="#i-pause"/></svg>
+            <svg class="i" style="width:20px;height:20px;color:#2B2B33"><use href="#i-next"/></svg>
+          </div>
+          <div class="tabbar">
+            <div class="tab"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><use href="#i-compass"/></svg>发现</div>
+            <div class="tab"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><use href="#i-note"/></svg>古典</div>
+            <div class="tab"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><use href="#i-list"/></svg>歌单</div>
+            <div class="tab on"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><use href="#i-user"/></svg>我的</div>
+          </div>
+        </div>
+        <div class="homeind"></div>
+      </div>
+    </div>
+
+  </div>
+  <div class="cap2">播放页底部四项：加入歌单 / 换源 / 播放队列 / 歌词；「每次打开换一批推荐」默认开启，首页与古典曲单每次启动重新洗牌</div>
+</div>
+</body></html>
