@@ -51,25 +51,45 @@ actor SourceHealth {
 }
 
 /// 待播候选队列：取流层往里塞，播放器按到达顺序取
-final class SourceFeed {
-    private(set) var stream: AsyncStream<SourcePick>!
+final class SourceFeed: @unchecked Sendable {
+    private let lock = NSLock()
     private var cont: AsyncStream<SourcePick>.Continuation?
     private var closed = false
+    let stream: AsyncStream<SourcePick>
 
     init() {
-        stream = AsyncStream(bufferingPolicy: .bufferingNewest(12)) { c in
-            self.cont = c
+        var c: AsyncStream<SourcePick>.Continuation!
+        stream = AsyncStream(bufferingPolicy: .bufferingNewest(12)) { cc in
+            c = cc
+        }
+        cont = c
+        c.onTermination = { [weak self] _ in
+            self?.markClosed()
         }
     }
 
+    private func markClosed() {
+        lock.lock()
+        closed = true
+        cont = nil
+        lock.unlock()
+    }
+
     func emit(_ c: SourcePick) {
+        lock.lock()
+        defer { lock.unlock() }
         guard !closed else { return }
         cont?.yield(c)
     }
 
     func close() {
-        guard !closed else { return }
+        lock.lock()
+        guard !closed else { lock.unlock(); return }
         closed = true
-        cont?.finish()
+        let c = cont
+        cont = nil
+        lock.unlock()
+        c?.finish()
     }
 }
+

@@ -18,7 +18,8 @@ struct CrescentApp: App {
                     UIApplication.shared.isIdleTimerDisabled = false
                 }
                 .task {
-                    // 启动即播放：接着上次那首、上次的位置继续（可在「我的」里关）
+                    // 启动即播放：等界面先稳下来再续播，避免启动那一秒抢资源
+                    try? await Task.sleep(nanoseconds: 800_000_000)
                     PlayerEngine.shared.resumeLastSessionIfNeeded()
                 }
                 .onOpenURL { url in

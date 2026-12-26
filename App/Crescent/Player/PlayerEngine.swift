@@ -47,10 +47,24 @@ final class PlayerEngine: ObservableObject {
     private var interrupted = false
     private var disruptionTokens: [NSObjectProtocol] = []
 
+    /// 上次启动是不是没走完（崩溃就会留下这个标记），这次就先别自动播
+    private(set) var safeMode = false
+
     private init() {
+        let d = UserDefaults.standard
+        safeMode = d.bool(forKey: "launchUnclean")
+        d.set(true, forKey: "launchUnclean")
+
         configureAudioSession()
         setupRemoteCommands()
         observeAudioDisruptions()
+
+        // 能撑过 10 秒就算这次启动没问题，把标记清掉
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            UserDefaults.standard.set(false, forKey: "launchUnclean")
+            self.safeMode = false
+        }
     }
 
     // MARK: - 被抢了音频之后自己接回去
@@ -181,6 +195,10 @@ final class PlayerEngine: ObservableObject {
     /// 打开 App 就接着上次那首、上次的位置放，不用用户点任何东西
     func resumeLastSessionIfNeeded() {
         guard current == nil, PlayerEngine.autoPlayOnLaunch else { return }
+        if safeMode {
+            showNotice("上次启动没走完，这次先不自动播")
+            return
+        }
         guard let data = try? Data(contentsOf: Self.sessionURL),
               let s = try? JSONDecoder().decode(Session.self, from: data),
               !s.queue.isEmpty else { return }
