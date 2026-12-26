@@ -66,9 +66,12 @@ struct MeView: View {
             Button("取消", role: .cancel) {}
         }
         .alert("兜里双击切下一首", isPresented: $showGestureHelp) {
+            Button("先建快捷指令") {
+                if let u = URL(string: "shortcuts://") { UIApplication.shared.open(u) }
+            }
             Button("知道了", role: .cancel) {}
         } message: {
-            Text("iOS 不允许 App 在黑屏时收屏幕点击，所以走系统的「轻点背面」：\n\n1. 设置 → 辅助功能 → 触控 → 轻点背面 → 双击\n2. 选「弦月：下一首」\n3. 之后手机在兜里敲两下背面就切歌，不会亮屏\n\n若列表里没看到弦月，用「快捷指令 → 打开 URL」，填 crescent://next 也能用。")
+            Text("总共两步：\n\n1. 在「快捷指令」里搜「弦月」，选「弦月：下一首」，右上角完成（名字不用改）\n2. 设置 → 辅助功能 → 触控 → 轻点背面 → 轻点两下 → 拉到最底「快捷指令」→ 选它\n\n绑好后，手机在兜里敲两下背面就切歌，不亮屏、不弹界面。")
         }
     }
 
@@ -298,7 +301,7 @@ struct MeView: View {
                         .font(.system(size: 14))
                         .foregroundColor(T.ink)
                     Spacer()
-                    Text("怎么设置")
+                    Text("两步搞定")
                         .font(.system(size: 13))
                         .foregroundColor(T.ink2)
                     Text("›").foregroundColor(T.ink3)
