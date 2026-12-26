@@ -128,13 +128,13 @@ final class Library: ObservableObject {
     // MARK: - 缓存
 
     func refreshCacheSize() async {
-        let bytes = await AudioCache.shared.totalSize()
+        let bytes = await Task.detached(priority: .utility) { CacheStat.bytes() }.value
         cacheBytes = bytes
     }
 
     func clearCache() async {
         do {
-            try await AudioCache.shared.clear()
+            try await Task.detached(priority: .userInitiated) { try CacheStat.clear() }.value
             await refreshCacheSize()
             toast = "缓存已清理，歌单和收藏都还在"
         } catch {
