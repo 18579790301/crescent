@@ -27,7 +27,6 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             T.dark.ignoresSafeArea()
-            ambient.ignoresSafeArea()
 
             VStack(spacing: 0) {
                 head
@@ -41,7 +40,15 @@ struct PlayerView: View {
                     Spacer()
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // 背景光晕只做底，不参与布局：之前它 460 宽把整页撑宽，标题和按钮都被切掉一截
+            .background(alignment: .top) {
+                ambient
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
         }
+        .clipped()
         .overlay(alignment: .top) {
             if let n = player.notice {
                 Text(n)
@@ -164,15 +171,15 @@ struct PlayerView: View {
                     Text(track.title)
                         .font(.system(size: 21, weight: .bold))
                         .foregroundColor(.white)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                         .truncationMode(.tail)
-                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(subtitle(track))
                         .font(.system(size: 12.5))
                         .foregroundColor(.white.opacity(0.5))
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .minimumScaleFactor(0.85)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(1)

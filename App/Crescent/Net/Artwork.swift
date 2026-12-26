@@ -200,9 +200,16 @@ final class CoverIndex: ObservableObject {
         // 网易云专辑图（中文流行命中率高）
         if let list = try? await NetEaseAPI.search("\(t.title) \(t.artist)", limit: 8), !list.isEmpty {
             let want = norm(t.title)
+            let wantA = norm(t.artist)
+            // 歌名撞车的太多了（Last Christmas 就有十几版），必须歌手也对得上，
+            // 不然界面就会出现"Taylor Swift 的歌配着 Carly Rae Jepsen 的专辑图"
             let hits = list.filter { h in
                 let n = norm(h.title)
-                return !n.isEmpty && (n == want || n.contains(want))
+                guard !n.isEmpty, n == want || n.contains(want) else { return false }
+                guard !wantA.isEmpty else { return true }
+                let a = norm(h.artist)
+                guard !a.isEmpty else { return false }
+                return a == wantA || a.contains(wantA) || wantA.contains(a)
             }
             for h in hits.prefix(2) {
                 if let c = fullCover(h.cover) { cands.append((sized(c, 600), 76)) }

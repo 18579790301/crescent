@@ -7,6 +7,7 @@ struct MeView: View {
     @State private var clearing = false
     @State private var showClearConfirm = false
     @State private var info: MeInfo? = nil
+    @State private var showGestureHelp = false
 
     var body: some View {
         ScrollView {
@@ -43,6 +44,11 @@ struct MeView: View {
             MeInfoSheet(info: it)
                 .environmentObject(lib)
         }
+        .alert("兜里双击切下一首", isPresented: $showGestureHelp) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text("iOS 不允许 App 在黑屏时收屏幕点击，所以走系统的「轻点背面」：\n\n1. 设置 → 辅助功能 → 触控 → 轻点背面 → 双击\n2. 选「弦月：下一首」\n3. 之后手机在兜里敲两下背面就切歌，不会亮屏\n\n若列表里没看到弦月，用「快捷指令 → 打开 URL」，填 crescent://next 也能用。")
+        }
     }
 
     // MARK: - 头部
@@ -67,7 +73,7 @@ struct MeView: View {
                 Text("本地用户")
                     .font(.system(size: 19, weight: .bold))
                     .foregroundColor(T.ink)
-                Text("弦月 7.0.0 · 无需登录")
+                Text("弦月 \(AppInfo.version) · 无需登录")
                     .font(.system(size: 11.5))
                     .foregroundColor(T.ink2)
                 Text("开发者：月亮维修工 · 一个热爱音乐的人")
@@ -221,6 +227,45 @@ struct MeView: View {
             .frame(height: 60)
             HLine()
 
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("启动即播放")
+                        .font(.system(size: 14))
+                        .foregroundColor(T.ink)
+                    Text("打开 App 就接着上次那首、上次的位置继续放")
+                        .font(.system(size: 11))
+                        .foregroundColor(T.ink2)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { PlayerEngine.autoPlayOnLaunch },
+                    set: { PlayerEngine.autoPlayOnLaunch = $0 }
+                ))
+                .labelsHidden()
+                .tint(T.green)
+            }
+            .frame(height: 60)
+            HLine()
+
+            Button {
+                showGestureHelp = true
+            } label: {
+                HStack {
+                    Text("兜里双击切歌")
+                        .font(.system(size: 14))
+                        .foregroundColor(T.ink)
+                    Spacer()
+                    Text("怎么设置")
+                        .font(.system(size: 13))
+                        .foregroundColor(T.ink2)
+                    Text("›").foregroundColor(T.ink3)
+                }
+                .frame(height: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            HLine()
+
             Button {
                 info = .cacheLimit
             } label: {
@@ -248,9 +293,6 @@ struct MeView: View {
                         .font(.system(size: 14))
                         .foregroundColor(T.ink)
                     Spacer()
-                    Text("1.0.0")
-                        .font(.system(size: 13))
-                        .foregroundColor(T.ink2)
                     Text("›").foregroundColor(T.ink3)
                 }
                 .frame(height: 52)
@@ -331,7 +373,7 @@ enum MeInfo: String, Identifiable {
             ]
         case .about:
             return [
-                ("版本", "7.0.0（build 7）"),
+                ("版本", AppInfo.versionText),
                 ("内容", "本地曲库 + 在线音源 + 古典专区（\(ClassicalBank.count) 首）"),
                 ("说明", "在线音源来自公开接口，仅供个人试听")
             ]

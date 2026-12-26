@@ -48,6 +48,71 @@ final class PlayerEngine: ObservableObject {
         setupRemoteCommands()
     }
 
+    // MARK: - 上次听到哪了（启动接着播）
+
+    private struct Session: Codable {
+        var queue: [Track]
+        var index: Int
+        var progress: Double
+        var shuffle: Bool
+        var mode: String
+        var origin: String
+    }
+
+    private var sessionURL: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("session.json")
+    }
+
+    /// 启动即播放：默认开，用户可以在「我的」里关掉
+    static var autoPlayOnLaunch: Bool {
+        get {
+            let d = UserDefaults.standard
+            if d.object(forKey: "autoPlayOnLaunch") == nil { return true }
+            return d.bool(forKey: "autoPlayOnLaunch")
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "autoPlayOnLaunch") }
+    }
+
+    private func saveSession() {
+        guard current != nil, !queue.isEmpty else { return }
+        let snap = Session(queue: queue,
+                           index: index,
+                           progress: progress,
+                           shuffle: shuffle,
+                           mode: mode.rawValue,
+                           origin: playOrigin)
+        guard let data = try? JSONEncoder().encode(snap) else { return }
+        try? data.write(to: sessionURL, options: .atomic)
+    }
+
+    private func loadSession() -> Session? {
+        guard let data = try? Data(contentsOf: sessionURL) else { return nil }
+        return try? JSONDecoder().decode(Session.self, from: data)
+    }
+
+    /// App 冷启动时调用：接着上次那首、从上次的位置继续放
+    func resumeLastSessionIfNeeded() {
+        guard PlayerEngine.autoPlayOnLaunch else { return }
+        guard current == nil else { return }
+        guard let s = loadSession(), !s.queue.isEmpty else { return }
+
+        queue = s.queue
+        index = min(max(s.index, 0), s.queue.count - 1)
+        shuffle = s.shuffle
+        mode = PlayMode(rawValue: s.mode) ?? .loop
+        playOrigin = s.origin.isEmpty ? "上次播放" : s.origin
+
+        let t = queue[index]
+        let safe = (s.progress > 3 && s.progress < max(t.duration - 3, 5)) ? s.progress : 0
+        current = t
+        duration = t.duration
+        progress = safe
+        playedIDs = [t.uid]
+        isLoading = true
+        reconnect(t, avoid: [], quiet: true)
+    }
+
     // MARK: - 音频会话
 
     private func configureAudioSession() {
@@ -114,6 +179,7 @@ final class PlayerEngine: ObservableObject {
             isPlaying = true
         }
         updateNowPlaying()
+        saveSession()
     }
 
     func next(userTriggered: Bool = true) {
@@ -169,6 +235,7 @@ final class PlayerEngine: ObservableObject {
         let t = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
         p.seek(to: t)
         progress = max(0, seconds)
+        saveSession()
     }
 
     func seek(fraction: Double) {
@@ -232,6 +299,7 @@ final class PlayerEngine: ObservableObject {
     private func stopAtEnd() {
         player?.pause()
         isPlaying = false
+        saveSession()
     }
 
     private func showNotice(_ text: String) {
@@ -287,7 +355,7 @@ final class PlayerEngine: ObservableObject {
     }
 
     /// 重连：不换歌，只换源，保留进度
-    private func reconnect(_ t: Track, only: Source? = nil, avoid: Set<Source> = []) {
+    private func reconnect(_ t: Track, only: Source? = nil, avoid: Set<Source> = [], quiet: Bool = false) {
         loadToken += 1
         let token = loadToken
         startAt = progress
@@ -303,10 +371,10 @@ final class PlayerEngine: ObservableObject {
         feed = f
         if let only = only {
             SourceRace.start(f, track: t, only: only)
-            showNotice("正在切到 \(only.label)…")
+            if !quiet { showNotice("正在切到 \(only.label)…") }
         } else {
             SourceRace.start(f, track: t, avoid: avoid)
-            showNotice("正在换源…")
+            if !quiet { showNotice("正在换源…") }
         }
         consume(f, track: t, token: token)
     }
@@ -427,6 +495,7 @@ final class PlayerEngine: ObservableObject {
         failStreak = 0
         startAt = 0
         updateNowPlaying()
+        saveSession()
 
         showNotice("正在播放 · \(pick.display)")
         prefetchNext()

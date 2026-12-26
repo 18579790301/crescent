@@ -14,6 +14,13 @@ struct CrescentApp: App {
                 .onAppear {
                     UIApplication.shared.isIdleTimerDisabled = false
                 }
+                .task {
+                    // 启动即播放：接着上次那首、上次的位置继续（可在「我的」里关）
+                    PlayerEngine.shared.resumeLastSessionIfNeeded()
+                }
+                .onOpenURL { url in
+                    CrescentLink.handle(url)
+                }
         }
     }
 }
