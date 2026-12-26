@@ -10,6 +10,7 @@ struct SearchView: View {
     @State private var searching = false
     @State private var didSearch = false
     @State private var filter: Source? = nil
+    @State private var searchTask: Task<Void, Never>? = nil
     @FocusState private var focused: Bool
 
     private var filtered: [Track] {
@@ -29,6 +30,9 @@ struct SearchView: View {
             .navigationBarHidden(true)
         }
         .onAppear { focused = true }
+        .onChange(of: keyword) { v in
+            scheduleAutoSearch(v)
+        }
     }
 
     // MARK: - 搜索条
@@ -100,7 +104,7 @@ struct SearchView: View {
                     .font(.system(size: 12.5))
                     .foregroundColor(T.ink2)
             } else {
-                Text("只出标准原版 · 已自动滤掉试听、翻唱、演唱会版")
+                Text("打一个字就开始找 · 只出标准原版")
                     .font(.system(size: 12.5))
                     .foregroundColor(T.ink2)
             }
@@ -197,9 +201,27 @@ struct SearchView: View {
 
     // MARK: - 检索
 
+    /// 边打字边搜：停手 0.5 秒就自动去搜，不用按回车也不用打全名
+    private func scheduleAutoSearch(_ raw: String) {
+        searchTask?.cancel()
+        let kw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kw.isEmpty else {
+            results = []
+            didSearch = false
+            searching = false
+            return
+        }
+        searching = true
+        searchTask = Task {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if Task.isCancelled { return }
+            await runSearch(kw)
+        }
+    }
+
     @MainActor
-    private func runSearch() async {
-        let kw = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func runSearch(_ kwOverride: String? = nil) async {
+        let kw = (kwOverride ?? keyword).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !kw.isEmpty else { return }
         searching = true
         didSearch = true
@@ -214,8 +236,11 @@ struct SearchView: View {
         list += (try? await b) ?? []
         list += (try? await c) ?? []
 
+        if Task.isCancelled { return }
+
         // 只留标准原版：试听/伴奏/翻唱/演唱会/春晚/剪辑等一律剔除，同名不同版只留最优一条
-        results = SearchFilter.rank(list, query: kw)
+        let ranked = SearchFilter.rank(list, query: kw)
+        results = ranked
         searching = false
     }
 }

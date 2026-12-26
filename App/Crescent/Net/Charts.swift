@@ -79,7 +79,7 @@ enum CrescentChart {
         return title + "|" + a
     }
 
-    private static func merge(_ into buckets: inout [String: Bucket],
+    private static func merge(_ buckets: inout [String: Bucket],
                               list: [Track], source: String, weight: Double) {
         let n = Double(max(list.count, 1))
         for (i, t) in list.enumerated() {
