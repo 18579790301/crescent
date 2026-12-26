@@ -96,11 +96,11 @@ struct SearchView: View {
                         .foregroundColor(T.ink2)
                 }
             } else if didSearch {
-                Text("找到 \(filtered.count) 首 · 点一行就播")
+                Text("找到 \(filtered.count) 首原版 · 点一行就播")
                     .font(.system(size: 12.5))
                     .foregroundColor(T.ink2)
             } else {
-                Text("三家音源一起搜，每行会标出来源")
+                Text("只出标准原版 · 已自动滤掉试听、翻唱、演唱会版")
                     .font(.system(size: 12.5))
                     .foregroundColor(T.ink2)
             }
@@ -214,8 +214,8 @@ struct SearchView: View {
         list += (try? await b) ?? []
         list += (try? await c) ?? []
 
-        var seen = Set<String>()
-        results = list.filter { seen.insert($0.uid).inserted }
+        // 只留标准原版：试听/伴奏/翻唱/演唱会/春晚/剪辑等一律剔除，同名不同版只留最优一条
+        results = SearchFilter.rank(list, query: kw)
         searching = false
     }
 }
