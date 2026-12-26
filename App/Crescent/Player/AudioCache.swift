@@ -15,6 +15,12 @@ actor AudioCache {
 
     init() {
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        // 清掉旧版本遗留的 .audio 文件：后缀无法被 AVPlayer 识别，留着只会白占空间
+        if let olds = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+            for f in olds where f.pathExtension == "audio" {
+                try? fm.removeItem(at: f)
+            }
+        }
     }
 
     private func path(for key: String) -> URL {
@@ -22,7 +28,8 @@ actor AudioCache {
         for b in key.utf8 {
             h = (h ^ UInt64(b)) &* 1099511628211
         }
-        return dir.appendingPathComponent(String(h, radix: 16) + ".audio")
+        // 必须保留真实扩展名：AVPlayer 依赖它判断容器格式，未知后缀会静默卡在 0:00
+        return dir.appendingPathComponent(String(h, radix: 16) + ".mp3")
     }
 
     func local(for key: String) -> URL? {
@@ -38,8 +45,9 @@ actor AudioCache {
         let target = path(for: key)
         let task = Task<URL, Error> {
             var req = URLRequest(url: remote)
-            req.timeoutInterval = 30
+            req.timeoutInterval = 12
             req.setValue(Net.mobileUA, forHTTPHeaderField: "User-Agent")
+            req.setValue("https://www.kuwo.cn/", forHTTPHeaderField: "Referer")
             let (tmp, resp) = try await URLSession.shared.download(for: req)
             if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
                 throw NetError.badURL("download \(http.statusCode)")

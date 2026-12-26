@@ -6,6 +6,7 @@ struct MeView: View {
 
     @State private var clearing = false
     @State private var showClearConfirm = false
+    @State private var info: MeInfo? = nil
 
     var body: some View {
         ScrollView {
@@ -37,6 +38,10 @@ struct MeView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("只会删掉已缓存的音频和封面图片。歌单、收藏、播放记录都会保留。")
+        }
+        .sheet(item: $info) { it in
+            MeInfoSheet(info: it)
+                .environmentObject(lib)
         }
     }
 
@@ -152,30 +157,42 @@ struct MeView: View {
 
     private var settingsCard: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("音源管理")
-                    .font(.system(size: 14))
-                    .foregroundColor(T.ink)
-                Spacer()
-                Text("酷我 / 网易云 / 酷狗")
-                    .font(.system(size: 13))
-                    .foregroundColor(T.ink2)
-                Text("›").foregroundColor(T.ink3)
+            Button {
+                info = .sources
+            } label: {
+                HStack {
+                    Text("音源管理")
+                        .font(.system(size: 14))
+                        .foregroundColor(T.ink)
+                    Spacer()
+                    Text("酷我 / 网易云 / 酷狗")
+                        .font(.system(size: 13))
+                        .foregroundColor(T.ink2)
+                    Text("›").foregroundColor(T.ink3)
+                }
+                .frame(height: 52)
+                .contentShape(Rectangle())
             }
-            .frame(height: 52)
+            .buttonStyle(.plain)
             HLine()
 
-            HStack {
-                Text("音质偏好")
-                    .font(.system(size: 14))
-                    .foregroundColor(T.ink)
-                Spacer()
-                Text("标准 MP3")
-                    .font(.system(size: 13))
-                    .foregroundColor(T.ink2)
-                Text("›").foregroundColor(T.ink3)
+            Button {
+                info = .quality
+            } label: {
+                HStack {
+                    Text("音质偏好")
+                        .font(.system(size: 14))
+                        .foregroundColor(T.ink)
+                    Spacer()
+                    Text("标准 MP3")
+                        .font(.system(size: 13))
+                        .foregroundColor(T.ink2)
+                    Text("›").foregroundColor(T.ink3)
+                }
+                .frame(height: 52)
+                .contentShape(Rectangle())
             }
-            .frame(height: 52)
+            .buttonStyle(.plain)
             HLine()
 
             HStack {
@@ -201,30 +218,42 @@ struct MeView: View {
             .frame(height: 60)
             HLine()
 
-            HStack {
-                Text("缓存上限")
-                    .font(.system(size: 14))
-                    .foregroundColor(T.ink)
-                Spacer()
-                Text("500 MB")
-                    .font(.system(size: 13))
-                    .foregroundColor(T.ink2)
-                Text("›").foregroundColor(T.ink3)
+            Button {
+                info = .cacheLimit
+            } label: {
+                HStack {
+                    Text("缓存上限")
+                        .font(.system(size: 14))
+                        .foregroundColor(T.ink)
+                    Spacer()
+                    Text("500 MB")
+                        .font(.system(size: 13))
+                        .foregroundColor(T.ink2)
+                    Text("›").foregroundColor(T.ink3)
+                }
+                .frame(height: 52)
+                .contentShape(Rectangle())
             }
-            .frame(height: 52)
+            .buttonStyle(.plain)
             HLine()
 
-            HStack {
-                Text("关于弦月")
-                    .font(.system(size: 14))
-                    .foregroundColor(T.ink)
-                Spacer()
-                Text("1.0.0")
-                    .font(.system(size: 13))
-                    .foregroundColor(T.ink2)
-                Text("›").foregroundColor(T.ink3)
+            Button {
+                info = .about
+            } label: {
+                HStack {
+                    Text("关于弦月")
+                        .font(.system(size: 14))
+                        .foregroundColor(T.ink)
+                    Spacer()
+                    Text("1.0.0")
+                        .font(.system(size: 13))
+                        .foregroundColor(T.ink2)
+                    Text("›").foregroundColor(T.ink3)
+                }
+                .frame(height: 52)
+                .contentShape(Rectangle())
             }
-            .frame(height: 52)
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, 14)
         .background(T.card)
@@ -245,5 +274,102 @@ struct MeView: View {
         }
         .padding(.top, 18)
         .padding(.horizontal, 2)
+    }
+}
+
+// MARK: - 设置项说明
+
+enum MeInfo: String, Identifiable {
+    case sources, quality, cacheLimit, about
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sources:    return "音源管理"
+        case .quality:    return "音质偏好"
+        case .cacheLimit: return "缓存上限"
+        case .about:      return "关于弦月"
+        }
+    }
+
+    var rows: [(String, String)] {
+        switch self {
+        case .sources:
+            return [
+                ("酷我", "负责实际出声：搜索、榜单、播放直链都走它"),
+                ("网易云", "只贡献搜索结果，播放接口不可用"),
+                ("酷狗", "只贡献搜索结果，播放接口不可用")
+            ]
+        case .quality:
+            return [
+                ("当前", "标准 MP3（约 128 kbps）"),
+                ("说明", "音源接口只提供这一档，更高的选项也会回落到这里")
+            ]
+        case .cacheLimit:
+            return [
+                ("上限", "500 MB"),
+                ("策略", "超出后优先淘汰最久未播放的缓存")
+            ]
+        case .about:
+            return [
+                ("版本", "1.0.0"),
+                ("内容", "本地曲库 + 在线音源 + 古典专区"),
+                ("说明", "在线音源来自公开接口，仅供个人试听")
+            ]
+        }
+    }
+}
+
+struct MeInfoSheet: View {
+    let info: MeInfo
+    @EnvironmentObject var lib: Library
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(info.rows.enumerated()), id: \.offset) { _, row in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.0)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(T.ink)
+                            Text(row.1)
+                                .font(.system(size: 12))
+                                .foregroundColor(T.ink2)
+                                .lineSpacing(2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 10)
+                        HLine()
+                    }
+
+                    if info == .cacheLimit {
+                        HStack {
+                            Text("当前占用")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(T.ink)
+                            Spacer()
+                            Text(fmtBytes(lib.cacheBytes))
+                                .font(.system(size: 13))
+                                .foregroundColor(T.ink2)
+                        }
+                        .frame(height: 44)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+            }
+            .background(T.bg.ignoresSafeArea())
+            .navigationTitle(info.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                        .foregroundColor(T.blue)
+                }
+            }
+            .task { await lib.refreshCacheSize() }
+        }
     }
 }

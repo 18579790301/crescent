@@ -403,6 +403,8 @@ enum ClassicalResolver {
                     t.title = w.title
                     t.artist = w.composer
                     t.album = w.hint
+                        .replacingOccurrences(of: w.composer, with: "")
+                        .trimmingCharacters(in: .whitespaces)
                     return (i, t)
                 }
             }

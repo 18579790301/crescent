@@ -221,10 +221,11 @@ final class PlayerEngine: ObservableObject {
                     self.startPlayer(url: local, track: track, autoPlay: autoPlay)
                 }
             } catch {
+                let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 await MainActor.run {
                     guard token == self.loadToken else { return }
                     self.isLoading = false
-                    self.errorText = "这首暂时没有可用音源，已跳到下一首"
+                    self.errorText = "取音源失败：\(msg)"
                     self.autoSkip()
                 }
             }
@@ -234,9 +235,20 @@ final class PlayerEngine: ObservableObject {
     private func startPlayer(url: URL, track: Track, autoPlay: Bool) {
         stopPlayer()
 
+        // 每次播放前重新激活会话：被来电或其他 App 抢占后不会静默无声
+        do {
+            let s = AVAudioSession.sharedInstance()
+            try s.setCategory(.playback, mode: .default,
+                              options: [.allowAirPlay, .allowBluetoothA2DP, .allowBluetooth])
+            try s.setActive(true)
+        } catch {
+            // 激活失败也继续尝试前台播放
+        }
+
         let item = AVPlayerItem(url: url)
         let p = AVPlayer(playerItem: item)
         p.automaticallyWaitsToMinimizeStalling = true
+        p.volume = 1.0
         player = p
 
         statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
@@ -244,7 +256,8 @@ final class PlayerEngine: ObservableObject {
                 guard let self else { return }
                 if it.status == .failed {
                     self.isLoading = false
-                    self.errorText = "播放失败，已跳到下一首"
+                    let reason = it.error?.localizedDescription ?? "无法解码该音频"
+                    self.errorText = "播放失败：\(reason)"
                     self.autoSkip()
                 } else if it.status == .readyToPlay {
                     self.isLoading = false
@@ -281,6 +294,22 @@ final class PlayerEngine: ObservableObject {
             isPlaying = true
         }
         updateNowPlaying()
+
+        // 看门狗：12 秒还没真正出声就给出明确原因，避免静默卡在 0:00
+        let watch = loadToken
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            guard let self, watch == self.loadToken, let pl = self.player else { return }
+            guard pl.timeControlStatus != .playing else { return }
+            self.isPlaying = false
+            if let e = pl.currentItem?.error {
+                self.errorText = "播放失败：\(e.localizedDescription)"
+            } else if pl.currentItem?.status == .readyToPlay {
+                self.errorText = "音频已就绪但没有出声，检查媒体音量和静音开关"
+            } else {
+                self.errorText = "音频加载超时，换个音源或检查网络"
+            }
+        }
     }
 
     private func autoSkip() {
