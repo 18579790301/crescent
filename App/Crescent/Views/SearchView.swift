@@ -219,6 +219,23 @@ struct SearchView: View {
         }
     }
 
+    /// 限时跑一条音源：到点没回就放弃，别拖着整个搜索页
+    private func bounded(_ seconds: Double,
+                         _ op: @escaping @Sendable () async throws -> [Track]) async -> [Track] {
+        await withTaskGroup(of: [Track]?.self) { group in
+            group.addTask { (try? await op()) ?? [] }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                return nil
+            }
+            for await first in group {
+                group.cancelAll()
+                return first ?? []
+            }
+            return []
+        }
+    }
+
     @MainActor
     private func runSearch(_ kwOverride: String? = nil) async {
         let kw = (kwOverride ?? keyword).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -227,21 +244,21 @@ struct SearchView: View {
         didSearch = true
         focused = false
 
-        // 各家音源一起上：聚合通道（QQ / Apple / YouTube）+ 网易云 / 酷我 / 酷狗 / B 站 / Audius
-        async let a = KuwoAPI.search(kw, limit: 30)
-        async let b = NetEaseAPI.search(kw, limit: 20)
-        async let c = KugouAPI.search(kw, limit: 20)
-        async let d = BiliAPI.tracks(kw, limit: 10)
-        async let e = AudiusAPI.tracks(kw, limit: 6)
-        async let f = AggAPI.tracks(kw, limit: 5)
+        // 一条音源卡住就整页转圈转到天荒地老，所以每家都限时，超时就当它没结果
+        async let a = bounded(6) { try await KuwoAPI.search(kw, limit: 30) }
+        async let b = bounded(6) { try await NetEaseAPI.search(kw, limit: 20) }
+        async let c = bounded(6) { try await KugouAPI.search(kw, limit: 20) }
+        async let d = bounded(5) { try await BiliAPI.tracks(kw, limit: 10) }
+        async let e = bounded(5) { try await AudiusAPI.tracks(kw, limit: 6) }
+        async let f = bounded(5) { await AggAPI.tracks(kw, limit: 5) }
 
         var list: [Track] = []
-        list += (try? await b) ?? []
-        list += (try? await a) ?? []
-        list += (try? await c) ?? []
+        list += await b
+        list += await a
+        list += await c
         list += await f
-        list += (try? await d) ?? []
-        list += (try? await e) ?? []
+        list += await d
+        list += await e
 
         if Task.isCancelled { return }
 
