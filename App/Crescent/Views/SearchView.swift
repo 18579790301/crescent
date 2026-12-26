@@ -201,7 +201,7 @@ struct SearchView: View {
 
     // MARK: - 检索
 
-    /// 边打字边搜：停手 0.5 秒就自动去搜，不用按回车也不用打全名
+    /// 边打字边搜：停手 0.9 秒才去搜（打拼音不会被打断）
     private func scheduleAutoSearch(_ raw: String) {
         searchTask?.cancel()
         let kw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -213,26 +213,9 @@ struct SearchView: View {
         }
         searching = true
         searchTask = Task {
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            try? await Task.sleep(nanoseconds: 900_000_000)
             if Task.isCancelled { return }
             await runSearch(kw)
-        }
-    }
-
-    /// 限时跑一条音源：到点没回就放弃，别拖着整个搜索页
-    private func bounded(_ seconds: Double,
-                         _ op: @escaping @Sendable () async throws -> [Track]) async -> [Track] {
-        await withTaskGroup(of: [Track]?.self) { group in
-            group.addTask { (try? await op()) ?? [] }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                return nil
-            }
-            for await first in group {
-                group.cancelAll()
-                return first ?? []
-            }
-            return []
         }
     }
 
@@ -240,44 +223,102 @@ struct SearchView: View {
     private func runSearch(_ kwOverride: String? = nil) async {
         let kw = (kwOverride ?? keyword).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !kw.isEmpty else { return }
+
+        // 缓存里有的先端上来，别让人干等
+        if let hit = await SearchCache.shared.get(kw) {
+            results = hit
+            searching = false
+            didSearch = true
+            CoverIndex.shared.prefetch(hit, limit: 60)
+            return
+        }
+
         searching = true
         didSearch = true
-        focused = false
+        // 注意：这里绝对不能再 focused = false，不然拼音还没打完键盘就没了
 
-        // 一条音源卡住就整页转圈转到天荒地老，所以每家都限时，超时就当它没结果
-        async let a = bounded(6) { try await KuwoAPI.search(kw, limit: 30) }
-        async let b = bounded(6) { try await NetEaseAPI.search(kw, limit: 20) }
-        async let c = bounded(6) { try await KugouAPI.search(kw, limit: 20) }
-        async let d = bounded(5) { try await BiliAPI.tracks(kw, limit: 10) }
-        async let e = bounded(5) { try await AudiusAPI.tracks(kw, limit: 6) }
-        async let f = bounded(5) { await AggAPI.tracks(kw, limit: 5) }
+        var collected: [Track] = []
+        var seen = Set<String>()
 
-        var list: [Track] = []
-        list += await b
-        list += await a
-        list += await c
-        list += await f
-        list += await d
-        list += await e
+        await withTaskGroup(of: [Track].self) { group in
+            group.addTask { await boundedSearch(6) { try await NetEaseAPI.search(kw, limit: 20) } }
+            group.addTask { await boundedSearch(6) { try await KuwoAPI.search(kw, limit: 30) } }
+            group.addTask { await boundedSearch(6) { try await KugouAPI.search(kw, limit: 20) } }
+            group.addTask { await boundedSearch(5) { await AggAPI.tracks(kw, limit: 5) } }
+            group.addTask { await boundedSearch(5) { try await BiliAPI.tracks(kw, limit: 10) } }
+            group.addTask { await boundedSearch(5) { try await AudiusAPI.tracks(kw, limit: 6) } }
+
+            for await part in group {
+                if Task.isCancelled { group.cancelAll(); return }
+                for t in part where !seen.contains(t.uid) {
+                    seen.insert(t.uid)
+                    collected.append(t)
+                }
+                // 谁先回来谁先上屏：网易云一般 1 秒内就有
+                results = rankAndTrim(collected, kw: kw)
+            }
+        }
 
         if Task.isCancelled { return }
 
-        // 只留标准原版：试听/伴奏/翻唱/演唱会/春晚/剪辑等一律剔除，同名不同版只留最优一条
-        let ranked = SearchFilter.rank(list, query: kw)
-
-        // B 站条目最多留 3 条，免得整屏都是视频版
-        var trimmed: [Track] = []
-        var biliCount = 0
-        for item in ranked {
-            if item.source == .bilibili {
-                biliCount += 1
-                if biliCount > 3 { continue }
-            }
-            trimmed.append(item)
-        }
-
-        results = trimmed
+        let final = rankAndTrim(collected, kw: kw)
+        results = final
         searching = false
-        CoverIndex.shared.prefetch(trimmed, limit: 60)
+        await SearchCache.shared.put(kw, final)
+        CoverIndex.shared.prefetch(final, limit: 60)
+    }
+}
+
+
+// MARK: - 搜索辅助
+
+/// 限时跑一条音源：到点没回就放弃，别拖着整个搜索页
+private func boundedSearch(_ seconds: Double,
+                           _ op: @escaping @Sendable () async throws -> [Track]) async -> [Track] {
+    await withTaskGroup(of: [Track]?.self) { group in
+        group.addTask { (try? await op()) ?? [] }
+        group.addTask {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            return nil
+        }
+        for await first in group {
+            group.cancelAll()
+            return first ?? []
+        }
+        return []
+    }
+}
+
+/// 只留标准原版 + B 站最多 3 条
+private func rankAndTrim(_ list: [Track], kw: String) -> [Track] {
+    let ranked = SearchFilter.rank(list, query: kw)
+    var out: [Track] = []
+    var bili = 0
+    for item in ranked {
+        if item.source == .bilibili {
+            bili += 1
+            if bili > 3 { continue }
+        }
+        out.append(item)
+    }
+    return out
+}
+
+/// 同一关键词搜过一次就直接给，翻来覆去搜同一首歌不再等
+private actor SearchCache {
+    static let shared = SearchCache()
+    private var store: [String: [Track]] = [:]
+    private var order: [String] = []
+
+    func get(_ k: String) -> [Track]? { store[k] }
+
+    func put(_ k: String, _ v: [Track]) {
+        guard !v.isEmpty else { return }
+        if store[k] == nil { order.append(k) }
+        store[k] = v
+        while order.count > 40 {
+            let old = order.removeFirst()
+            store[old] = nil
+        }
     }
 }
