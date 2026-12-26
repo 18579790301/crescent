@@ -88,8 +88,6 @@ final class PlayerEngine: ObservableObject {
                     self?.pauseBySystem(resumable: false)
                 case .newDeviceAvailable:
                     self?.resumeAfterInterruption()
-                case .mediaServicesWereReset:
-                    if self?.current != nil { self?.reload() }
                 default:
                     break
                 }
