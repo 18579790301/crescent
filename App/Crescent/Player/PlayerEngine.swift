@@ -43,77 +43,107 @@ final class PlayerEngine: ObservableObject {
     private var prefetched: (uid: String, pick: SourcePick)?
     private var noticeTask: Task<Void, Never>?
 
+    /// 这一次暂停是系统（电话、语音、别的 App 抢音频）造成的，不是用户按的
+    private var interrupted = false
+    private var disruptionTokens: [NSObjectProtocol] = []
+
     private init() {
         configureAudioSession()
         setupRemoteCommands()
+        observeAudioDisruptions()
     }
 
-    // MARK: - 上次听到哪了（启动接着播）
+    // MARK: - 被抢了音频之后自己接回去
 
-    private struct Session: Codable {
-        var queue: [Track]
-        var index: Int
-        var progress: Double
-        var shuffle: Bool
-        var mode: String
-        var origin: String
+    private func observeAudioDisruptions() {
+        let nc = NotificationCenter.default
+        let sess = AVAudioSession.sharedInstance()
+
+        disruptionTokens.append(nc.addObserver(forName: AVAudioSession.interruptionNotification,
+                                               object: sess, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            Task { @MainActor in
+                switch type {
+                case .began:
+                    self?.pauseBySystem()
+                case .ended:
+                    // 系统有时给 shouldResume，有时什么都不给（语音助手就常这样），
+                    // 一律接回去，别让用户回到界面还要按两下
+                    self?.resumeAfterInterruption()
+                @unknown default:
+                    break
+                }
+            }
+        })
+
+        disruptionTokens.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification,
+                                               object: sess, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
+            Task { @MainActor in
+                switch reason {
+                case .oldDeviceUnavailable:
+                    // 拔耳机：暂停，但不记住"要接着放"
+                    self?.pauseBySystem(resumable: false)
+                case .newDeviceAvailable:
+                    self?.resumeAfterInterruption()
+                case .mediaServicesWereReset:
+                    if self?.current != nil { self?.reload() }
+                default:
+                    break
+                }
+            }
+        })
     }
 
-    private var sessionURL: URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return docs.appendingPathComponent("session.json")
+    private func pauseBySystem(resumable: Bool = true) {
+        guard isPlaying else { return }
+        player?.pause()
+        isPlaying = false
+        interrupted = resumable
+        updateNowPlaying()
     }
 
-    /// 启动即播放：默认开，用户可以在「我的」里关掉
-    static var autoPlayOnLaunch: Bool {
-        get {
-            let d = UserDefaults.standard
-            if d.object(forKey: "autoPlayOnLaunch") == nil { return true }
-            return d.bool(forKey: "autoPlayOnLaunch")
+    /// 打断结束 / 回到前台时调用：把刚才被掐断的继续放
+    func resumeAfterInterruption() {
+        guard interrupted, let t = current else { return }
+        interrupted = false
+        activateSession()
+        guard let p = player else {
+            reconnect(t, avoid: [])
+            return
         }
-        set { UserDefaults.standard.set(newValue, forKey: "autoPlayOnLaunch") }
+        p.play()
+        isPlaying = true
+        updateNowPlaying()
+        saveSession()
+
+        // 系统偶尔还没把音频让出来，一秒后确认一下，没声就再要一次
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard self.current?.uid == t.uid, self.isPlaying else { return }
+            if self.player?.rate == 0 {
+                try? AVAudioSession.sharedInstance().setActive(true)
+                self.player?.play()
+            }
+        }
     }
 
-    private func saveSession() {
-        guard current != nil, !queue.isEmpty else { return }
-        let snap = Session(queue: queue,
-                           index: index,
-                           progress: progress,
-                           shuffle: shuffle,
-                           mode: mode.rawValue,
-                           origin: playOrigin)
-        guard let data = try? JSONEncoder().encode(snap) else { return }
-        try? data.write(to: sessionURL, options: .atomic)
+    private func activateSession() {
+        do {
+            let s = AVAudioSession.sharedInstance()
+            try s.setCategory(.playback, mode: .default,
+                              options: [.allowAirPlay, .allowBluetoothA2DP, .allowBluetooth])
+            try s.setActive(true)
+        } catch {
+            // 稍后再要一次
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                try? AVAudioSession.sharedInstance().setActive(true)
+            }
+        }
     }
-
-    private func loadSession() -> Session? {
-        guard let data = try? Data(contentsOf: sessionURL) else { return nil }
-        return try? JSONDecoder().decode(Session.self, from: data)
-    }
-
-    /// App 冷启动时调用：接着上次那首、从上次的位置继续放
-    func resumeLastSessionIfNeeded() {
-        guard PlayerEngine.autoPlayOnLaunch else { return }
-        guard current == nil else { return }
-        guard let s = loadSession(), !s.queue.isEmpty else { return }
-
-        queue = s.queue
-        index = min(max(s.index, 0), s.queue.count - 1)
-        shuffle = s.shuffle
-        mode = PlayMode(rawValue: s.mode) ?? .loop
-        playOrigin = s.origin.isEmpty ? "上次播放" : s.origin
-
-        let t = queue[index]
-        let safe = (s.progress > 3 && s.progress < max(t.duration - 3, 5)) ? s.progress : 0
-        current = t
-        duration = t.duration
-        progress = safe
-        playedIDs = [t.uid]
-        isLoading = true
-        reconnect(t, avoid: [], quiet: true)
-    }
-
-    // MARK: - 音频会话
 
     private func configureAudioSession() {
         do {
@@ -174,9 +204,12 @@ final class PlayerEngine: ObservableObject {
         if isPlaying {
             p.pause()
             isPlaying = false
+            interrupted = false
         } else {
+            activateSession()
             p.play()
             isPlaying = true
+            interrupted = false
         }
         updateNowPlaying()
         saveSession()
@@ -487,6 +520,7 @@ final class PlayerEngine: ObservableObject {
         if pendingIndex >= 0 { index = pendingIndex; pendingIndex = -1 }
         duration = seconds > 0 ? seconds : track.duration
         isPlaying = true
+        interrupted = false
         isLoading = false
         switching = false
         switchingTitle = ""
