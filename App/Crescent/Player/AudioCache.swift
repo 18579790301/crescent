@@ -23,37 +23,49 @@ actor AudioCache {
         }
     }
 
-    private func path(for key: String) -> URL {
+    private func hashName(_ key: String) -> String {
         var h: UInt64 = 1469598103934665603
         for b in key.utf8 {
             h = (h ^ UInt64(b)) &* 1099511628211
         }
-        // 必须保留真实扩展名：AVPlayer 依赖它判断容器格式，未知后缀会静默卡在 0:00
-        return dir.appendingPathComponent(String(h, radix: 16) + ".mp3")
+        return String(h, radix: 16)
     }
 
+    private func path(for key: String, ext: String) -> URL {
+        // 必须保留真实扩展名：AVPlayer 依赖它判断容器格式，未知后缀会静默卡在 0:00
+        dir.appendingPathComponent(hashName(key) + "." + ext)
+    }
+
+    /// 同一首歌可能缓存成 mp3 或 m4a，按哈希名匹配任意扩展名
     func local(for key: String) -> URL? {
-        let p = path(for: key)
-        return fm.fileExists(atPath: p.path) ? p : nil
+        let base = hashName(key)
+        guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+            return nil
+        }
+        for f in files where f.deletingPathExtension().lastPathComponent == base {
+            return f
+        }
+        return nil
     }
 
     /// 命中缓存直接返回；否则下载后返回本地地址
-    func load(_ remote: URL, key: String) async throws -> URL {
+    func load(_ remote: URL, key: String, ext: String = "mp3", referer: String? = nil) async throws -> URL {
         if let hit = local(for: key) { return hit }
-        if let running = inFlight[key] { return try await running.value }
+        let flightKey = key + "#" + ext
+        if let running = inFlight[flightKey] { return try await running.value }
 
-        let target = path(for: key)
+        let target = path(for: key, ext: ext)
         let task = Task<URL, Error> {
             var req = URLRequest(url: remote)
-            req.timeoutInterval = 12
+            req.timeoutInterval = 25
             req.setValue(Net.mobileUA, forHTTPHeaderField: "User-Agent")
-            req.setValue("https://www.kuwo.cn/", forHTTPHeaderField: "Referer")
+            req.setValue(referer ?? "https://www.kuwo.cn/", forHTTPHeaderField: "Referer")
             let (tmp, resp) = try await URLSession.shared.download(for: req)
             if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
                 throw NetError.badURL("download \(http.statusCode)")
             }
             let size = (try? FileManager.default.attributesOfItem(atPath: tmp.path)[.size] as? Int64) ?? 0
-            if size < 20000 {
+            if size < 300_000 {
                 try? FileManager.default.removeItem(at: tmp)
                 throw NetError.noPlayable
             }
@@ -61,11 +73,22 @@ actor AudioCache {
             try FileManager.default.moveItem(at: tmp, to: target)
             return target
         }
-        inFlight[key] = task
-        defer { inFlight[key] = nil }
+        inFlight[flightKey] = task
+        defer { inFlight[flightKey] = nil }
         let url = try await task.value
         trimIfNeeded()
         return url
+    }
+
+    /// 删掉某首歌已缓存的音频（拿到的是试听片段时用）
+    func evict(for key: String) {
+        let base = hashName(key)
+        guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+            return
+        }
+        for f in files where f.deletingPathExtension().lastPathComponent == base {
+            try? fm.removeItem(at: f)
+        }
     }
 
     func totalSize() -> Int64 {

@@ -10,6 +10,14 @@ struct PlayerView: View {
     @State private var showPicker = false
     @State private var showQueue = false
     @State private var showLyrics = false
+    @State private var coverURL: String?
+
+    /// 优先用拉到的封面，其次用曲目自带封面
+    private var shownCover: String? {
+        if let c = coverURL, c.hasPrefix("http") { return c }
+        if let c = player.current?.cover, c.hasPrefix("http") { return c }
+        return nil
+    }
 
     var body: some View {
         ZStack {
@@ -30,15 +38,36 @@ struct PlayerView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .task(id: player.current?.uid) { await loadCover() }
         .sheet(isPresented: $showPicker) { pickerSheet }
         .sheet(isPresented: $showQueue) { queueSheet }
         .sheet(isPresented: $showLyrics) { lyricsSheet }
     }
 
-    // MARK: - 背景光晕
+    // MARK: - 背景光晕（有封面就用封面铺满做模糊底）
 
     private var ambient: some View {
         ZStack {
+            if let c = shownCover, let u = URL(string: c) {
+                AsyncImage(url: u) { phase in
+                    if let img = phase.image {
+                        img.resizable()
+                            .scaledToFill()
+                            .frame(width: 460, height: 460)
+                            .blur(radius: 55)
+                            .opacity(0.5)
+                            .offset(y: -110)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .overlay(
+                    LinearGradient(
+                        colors: [Color.clear, T.dark.opacity(0.85)],
+                        startPoint: .center, endPoint: .bottom
+                    )
+                )
+            }
             Circle()
                 .fill(Color(hex: 0x5B3B8C).opacity(0.55))
                 .frame(width: 320, height: 320)
@@ -50,6 +79,20 @@ struct PlayerView: View {
                 .blur(radius: 90)
                 .offset(x: 90, y: 220)
         }
+    }
+
+    // MARK: - 封面获取
+
+    private func loadCover() async {
+        coverURL = nil
+        guard let t = player.current else { return }
+        if let c = t.cover, c.hasPrefix("http") {
+            coverURL = c
+            return
+        }
+        let found = await CoverFetcher.find(title: t.title, artist: t.artist)
+        guard let found else { return }
+        if player.current?.uid == t.uid { coverURL = found }
     }
 
     // MARK: - 顶栏
@@ -102,7 +145,11 @@ struct PlayerView: View {
             Spacer(minLength: 8)
 
             ZStack(alignment: .bottomTrailing) {
-                CoverArt(seed: track.seed, url: track.cover, size: 296, radius: 22)
+                CoverArt(seed: track.seed, url: shownCover, size: 296, radius: 22)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .stroke(Color.white.opacity(0.1), lineWidth: 0.8)
+                    )
                     .shadow(color: .black.opacity(0.5), radius: 30, x: 0, y: 20)
                 if player.isLoading {
                     ProgressView()

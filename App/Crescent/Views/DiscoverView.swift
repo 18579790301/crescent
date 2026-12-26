@@ -8,17 +8,13 @@ struct DiscoverView: View {
     @State private var reco: [Track] = []
     @State private var loadingReco = false
     @State private var busyBang: Int? = nil
+    @State private var busyChart: ChartKind? = nil
     @State private var showSearch = false
     @State private var listTracks: [Track] = []
     @State private var listTitle = ""
     @State private var showList = false
 
-    private let bangs: [BangCard] = [
-        BangCard(id: 16, title: "热歌榜", subtitle: "每天更新", colors: [0xC2563F, 0x8A2E3C], word: nil),
-        BangCard(id: 17, title: "新歌榜", subtitle: "每日 100 首", colors: [0x5B3B8C, 0x3A2A6E], word: nil),
-        BangCard(id: 93, title: "飙升榜", subtitle: "24 小时涨幅", colors: [0x1E6E8C, 0x15506B], word: nil),
-        BangCard(id: 0, title: "每日随机", subtitle: "每次都不一样", colors: [0x8C6A2E, 0x5E441C], word: nil)
-    ]
+    private let charts: [ChartKind] = [.hot, .fresh, .rising]
 
     var body: some View {
         NavigationStack {
@@ -134,24 +130,72 @@ struct DiscoverView: View {
         }
     }
 
-    // MARK: - 排行榜
+    // MARK: - 排行榜（弦月自己融合的）
 
     private var bangSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "排行榜")
+            SectionHeader(title: "弦月榜")
 
             LazyVGrid(
                 columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)],
                 spacing: 9
             ) {
-                ForEach(bangs) { b in
-                    Button { playBang(b) } label: {
-                        bangTile(b)
+                ForEach(charts) { k in
+                    Button { openChart(k) } label: {
+                        chartTile(k)
                     }
                     .buttonStyle(.plain)
                 }
+                Button {
+                    playBang(BangCard(id: 0, title: "每日随机", subtitle: "每次都不一样",
+                                      colors: [0x8C6A2E, 0x5E441C], word: nil))
+                } label: {
+                    bangTile(BangCard(id: 0, title: "每日随机", subtitle: "每次都不一样",
+                                      colors: [0x8C6A2E, 0x5E441C], word: nil))
+                }
+                .buttonStyle(.plain)
             }
         }
+    }
+
+    private func chartTile(_ k: ChartKind) -> some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(
+                colors: [Color(hex: k.colors[0]), Color(hex: k.colors[1])],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            VStack(alignment: .leading, spacing: 3) {
+                Text(k.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.white)
+                Text(k.subtitle)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.white.opacity(0.72))
+                    .lineLimit(1)
+            }
+            .padding(.leading, 12)
+            .padding(.top, 11)
+
+            if busyChart == k {
+                ProgressView()
+                    .tint(.white)
+                    .scaleEffect(0.7)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            } else {
+                ZStack {
+                    Circle().fill(Color.white.opacity(0.92)).frame(width: 23, height: 23)
+                    Image(systemName: "arrow.triangle.merge")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(Color(hex: k.colors[1]))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 9)
+                .padding(.bottom, 10)
+            }
+        }
+        .frame(height: 58)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: Color.black.opacity(0.12), radius: 6, x: 0, y: 3)
     }
 
     private func bangTile(_ b: BangCard) -> some View {
@@ -308,6 +352,24 @@ struct DiscoverView: View {
             if pickedIDs.insert(t.uid).inserted { picked.append(t) }
         }
         reco = picked
+    }
+
+    /// 生成弦月自己的融合榜：两家排名 + 全网热度 + 抖音热度
+    @MainActor
+    private func openChart(_ k: ChartKind) {
+        guard busyChart == nil else { return }
+        busyChart = k
+        Task {
+            let items = await CrescentChart.build(k, limit: 80)
+            busyChart = nil
+            guard !items.isEmpty else {
+                lib.toast = "榜单暂时取不到，稍后再试"
+                return
+            }
+            listTitle = "\(k.title) · \(items.count) 首"
+            listTracks = items.map { $0.track }
+            showList = true
+        }
     }
 
     @MainActor

@@ -27,6 +27,9 @@ final class PlayerEngine: ObservableObject {
     private var loadToken = 0
     private var playedIDs: Set<String> = []
     private var failStreak = 0
+    /// 当前歌的全部可播候选，以及正在用第几个
+    private var candidates: [PlayCandidate] = []
+    private var candIndex = 0
 
     private init() {
         configureAudioSession()
@@ -208,24 +211,73 @@ final class PlayerEngine: ObservableObject {
         progress = 0
         duration = track.duration > 0 ? track.duration : 0
         errorText = nil
+        candidates = []
+        candIndex = 0
 
         Task { [weak self] in
             guard let self else { return }
+            let list = await Resolver.candidates(for: track)
+            if Task.isCancelled { return }
+            await MainActor.run {
+                guard token == self.loadToken else { return }
+                guard !list.isEmpty else {
+                    self.isLoading = false
+                    self.errorText = "这首暂时没有能完整播放的音源"
+                    self.autoSkip()
+                    return
+                }
+                self.candidates = list
+                self.playCandidate(0, track: track, autoPlay: autoPlay, token: token)
+            }
+        }
+    }
+
+    /// 依次尝试候选音源：下载失败就换下一个
+    private func playCandidate(_ i: Int, track: Track, autoPlay: Bool, token: Int) {
+        guard token == loadToken else { return }
+        guard i < candidates.count else {
+            isLoading = false
+            errorText = "各路音源都只剩试听，先跳过这首"
+            autoSkip()
+            return
+        }
+        candIndex = i
+        let c = candidates[i]
+        isLoading = true
+
+        Task { [weak self] in
+            guard let self else { return }
+            let ref = (c.label == "B 站") ? BiliAPI.referer : nil
             do {
-                let remote = try await Resolver.playURL(for: track)
-                if Task.isCancelled { return }
-                let local = try await AudioCache.shared.load(remote, key: track.uid)
+                let local = try await AudioCache.shared.load(c.url, key: track.uid, ext: c.ext, referer: ref)
                 if Task.isCancelled { return }
                 await MainActor.run {
                     guard token == self.loadToken else { return }
                     self.startPlayer(url: local, track: track, autoPlay: autoPlay)
                 }
             } catch {
-                let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 await MainActor.run {
                     guard token == self.loadToken else { return }
+                    self.playCandidate(i + 1, track: track, autoPlay: autoPlay, token: token)
+                }
+            }
+        }
+    }
+
+    /// 这个音源不可用（试听片段 / 解码失败）：删掉这份缓存，换下一个音源
+    private func switchSource(track: Track, reason: String) {
+        isLoading = true
+        errorText = reason
+        Task { [weak self] in
+            guard let self else { return }
+            await AudioCache.shared.evict(for: track.uid)
+            await MainActor.run {
+                let next = self.candIndex + 1
+                if next < self.candidates.count {
+                    self.playCandidate(next, track: track, autoPlay: true, token: self.loadToken)
+                } else {
                     self.isLoading = false
-                    self.errorText = "取音源失败：\(msg)"
+                    self.errorText = "这首的各路音源都不给完整版，换一首吧"
                     self.autoSkip()
                 }
             }
@@ -256,18 +308,16 @@ final class PlayerEngine: ObservableObject {
                 guard let self else { return }
                 if it.status == .failed {
                     self.isLoading = false
-                    let reason = it.error?.localizedDescription ?? "无法解码该音频"
-                    self.errorText = "播放失败：\(reason)"
-                    self.autoSkip()
+                    self.switchSource(track: track, reason: "这个音源播不了，正在换源…")
                 } else if it.status == .readyToPlay {
                     self.isLoading = false
                     self.failStreak = 0
                     let d = it.duration.seconds
                     if d.isFinite, d > 0 {
                         self.duration = d
-                        // 拿到的是试听片段：说明这个音源只给了几十秒，提示用户换一首
+                        // 只给了几十秒：这不是整首歌，直接换下一个音源
                         if d < 45, track.duration > 90 {
-                            self.errorText = "这首只拿到 \(Int(d)) 秒试听，换一首再试"
+                            self.switchSource(track: track, reason: "这个音源只给了一段试听，正在换源…")
                         }
                     }
                 }

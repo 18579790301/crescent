@@ -168,6 +168,12 @@ enum KuwoAPI {
             let rt = Double(str(item["duration"])) ?? 0
             let full = Double(str(item["song_duration"])) ?? 0
             let dur = full > rt ? full : rt
+            var cover = Net.secure(str(item["web_albumpic_short"]))
+            if !cover.hasPrefix("http") { cover = "" }
+            if cover.isEmpty {
+                let p = Net.secure(str(item["PICPATH"]))
+                if p.hasPrefix("http") { cover = p }
+            }
             return Track(
                 uid: "kuwo:\(rid)",
                 title: name,
@@ -176,7 +182,7 @@ enum KuwoAPI {
                 duration: dur,
                 source: .kuwo,
                 rawID: rid,
-                cover: nil
+                cover: cover.isEmpty ? nil : cover
             )
         }
     }
@@ -212,8 +218,11 @@ enum NetEaseAPI {
                 artist = arr.compactMap { $0["name"] as? String }.joined(separator: " / ")
             }
             var album = ""
-            if let a = item["album"] as? [String: Any], let an = a["name"] as? String {
-                album = Net.clean(an)
+            var cover: String? = nil
+            if let a = item["album"] as? [String: Any] {
+                if let an = a["name"] as? String { album = Net.clean(an) }
+                let pic = Net.secure(str(a["picUrl"]))
+                if pic.hasPrefix("http") { cover = pic }
             }
             let ms = Double(str(item["duration"])) ?? 0
             return Track(
@@ -224,23 +233,71 @@ enum NetEaseAPI {
                 duration: ms / 1000.0,
                 source: .netease,
                 rawID: sid,
-                cover: nil
+                cover: cover
             )
         }
     }
 
-    /// 取播放直链（免登录，返回真实整首 MP3，不含试听广告）
+    /// 取播放直链（免登录）。只回整首：返回里带 freeTrialInfo 说明只给几十秒试听，直接判为不可用
     static func playURL(songID: String) async throws -> URL {
         let u = "https://music.163.com/api/song/enhance/player/url?ids=[\(songID)]&br=128000"
         let root = try await Net.object(u, referer: "https://music.163.com/")
         guard let data = root["data"] as? [[String: Any]],
-              let first = data.first,
-              let link = first["url"] as? String,
+              let first = data.first else {
+            throw NetError.noPlayable
+        }
+        // 试听标记：有 freeTrialInfo 就别当成整首
+        if let trial = first["freeTrialInfo"], !(trial is NSNull) {
+            throw NetError.noPlayable
+        }
+        guard let link = first["url"] as? String,
               link.hasPrefix("http"),
               let url = URL(string: Net.secure(link)) else {
             throw NetError.noPlayable
         }
+        // 文件太小基本是试听或占位
+        if let size = first["size"] as? Int, size > 0, size < 800_000 {
+            throw NetError.noPlayable
+        }
         return url
+    }
+    /// 榜单（免登录）：热歌 3778678 / 新歌 3779629 / 飙升 19723756
+    static func chart(_ playlistID: Int, limit: Int = 100) async throws -> [Track] {
+        let u = "https://music.163.com/api/playlist/detail?id=\(playlistID)"
+        let root = try await Net.object(u, referer: "https://music.163.com/")
+        guard let result = root["result"] as? [String: Any],
+              let songs = result["tracks"] as? [[String: Any]] else {
+            throw NetError.parse("网易云榜单")
+        }
+        var out: [Track] = []
+        for item in songs.prefix(limit) {
+            let name = Net.clean(str(item["name"]))
+            let sid = str(item["id"])
+            guard !name.isEmpty, !sid.isEmpty else { continue }
+            var artist = ""
+            if let arr = item["artists"] as? [[String: Any]] {
+                artist = arr.compactMap { $0["name"] as? String }.joined(separator: " / ")
+            }
+            var album = ""
+            var cover: String? = nil
+            if let a = item["album"] as? [String: Any] {
+                if let an = a["name"] as? String { album = Net.clean(an) }
+                let pic = Net.secure(str(a["picUrl"]))
+                if pic.hasPrefix("http") { cover = pic }
+            }
+            let ms = Double(str(item["duration"])) ?? 0
+            out.append(Track(
+                uid: "netease:\(sid)",
+                title: name,
+                artist: Net.clean(artist),
+                album: album,
+                duration: ms / 1000.0,
+                source: .netease,
+                rawID: sid,
+                cover: cover
+            ))
+        }
+        return out
     }
 }
 
@@ -269,6 +326,113 @@ enum KugouAPI {
                 cover: nil
             )
         }
+    }
+}
+
+// MARK: - B 站（覆盖面最大的整首音频源：搜视频 → 取最高码率音轨，M4A）
+
+enum BiliAPI {
+    static let referer = "https://www.bilibili.com/"
+
+    static func cleanTitle(_ s: String) -> String {
+        var t = s
+            .replacingOccurrences(of: "<em class=\"keyword\">", with: "")
+            .replacingOccurrences(of: "</em>", with: "")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+        t = Net.clean(t)
+        return t
+    }
+
+    /// "4:30" / "1:02:03" → 秒
+    static func parseDuration(_ s: String) -> Double {
+        let parts = s.split(separator: ":").compactMap { Double($0) }
+        guard !parts.isEmpty else { return 0 }
+        var total: Double = 0
+        for p in parts { total = total * 60 + p }
+        return total
+    }
+
+    /// 搜索视频，返回 (bvid, 标题, 秒数, 播放量)
+    static func search(_ keyword: String, limit: Int = 12) async throws
+    -> [(bvid: String, title: String, duration: Double, play: Int)] {
+        let u = "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=\(Net.enc(keyword))&page=1"
+        let root = try await Net.object(u, referer: referer)
+        guard let data = root["data"] as? [String: Any],
+              let list = data["result"] as? [[String: Any]] else {
+            throw NetError.parse("B 站搜索")
+        }
+        var out: [(bvid: String, title: String, duration: Double, play: Int)] = []
+        for item in list.prefix(limit) {
+            let bv = str(item["bvid"])
+            let t = cleanTitle(str(item["title"]))
+            guard !bv.isEmpty, !t.isEmpty else { continue }
+            out.append((bvid: bv, title: t,
+                        duration: parseDuration(str(item["duration"])),
+                        play: Int(str(item["play"])) ?? 0))
+        }
+        return out
+    }
+
+    /// 取某视频的最高码率音轨直链
+    static func audioURL(bvid: String) async throws -> URL {
+        let vroot = try await Net.object("https://api.bilibili.com/x/web-interface/view?bvid=\(bvid)", referer: referer)
+        guard let vdata = vroot["data"] as? [String: Any] else { throw NetError.parse("B 站详情") }
+        let cid = str(vdata["cid"])
+        guard !cid.isEmpty else { throw NetError.noPlayable }
+
+        let pu = "https://api.bilibili.com/x/player/playurl?bvid=\(bvid)&cid=\(cid)&fnval=16&fourk=1"
+        let proot = try await Net.object(pu, referer: referer)
+        guard let pdata = proot["data"] as? [String: Any],
+              let dash = pdata["dash"] as? [String: Any],
+              let audios = dash["audio"] as? [[String: Any]], !audios.isEmpty else {
+            throw NetError.noPlayable
+        }
+        var bestBW = -1
+        var bestLink = ""
+        for a in audios {
+            let bw = Int(str(a["bandwidth"])) ?? 0
+            var link = str(a["baseUrl"])
+            if link.isEmpty { link = str(a["base_url"]) }
+            guard link.hasPrefix("http") else { continue }
+            if bw > bestBW { bestBW = bw; bestLink = link }
+        }
+        guard let url = URL(string: bestLink) else { throw NetError.noPlayable }
+        return url
+    }
+
+    /// 按歌名找一首整曲并给出音轨地址
+    static func playURL(title: String, artist: String, expect: Double) async throws -> URL {
+        guard !title.isEmpty else { throw NetError.noPlayable }
+        var pool: [(bvid: String, title: String, duration: Double, play: Int)] = []
+        for q in ["\(title) \(artist)", title] {
+            if let l = try? await search(q, limit: 12), !l.isEmpty {
+                pool += l
+                break
+            }
+        }
+        guard !pool.isEmpty else { throw NetError.noPlayable }
+
+        let want = title.lowercased().replacingOccurrences(of: " ", with: "")
+        var scored: [(Int, String)] = []
+        for c in pool {
+            let name = c.title.lowercased().replacingOccurrences(of: " ", with: "")
+            guard c.duration >= 60, c.duration <= 900 else { continue }
+            var s = 0
+            if name.contains(want) { s += 6 }
+            if expect > 30 {
+                let diff = abs(c.duration - expect)
+                if diff < 12 { s += 5 } else if diff < 25 { s += 2 }
+            }
+            for bad in ["伴奏", "翻唱", "cover", "降调", "升调", "铃"] where name.contains(bad) { s -= 4 }
+            s += min(c.play / 200_000, 4)
+            if s > 4 { scored.append((s, c.bvid)) }
+        }
+        guard let pick = scored.max(by: { $0.0 < $1.0 }) else { throw NetError.noPlayable }
+        return try await audioURL(bvid: pick.1)
     }
 }
 
@@ -318,45 +482,80 @@ enum AudiusAPI {
 
 // MARK: - 统一解析播放地址（换源核心）
 
-enum Resolver {
-    /// 解析某首歌的可播地址。音源优先级：网易云（整首、无试听广告） → 酷我直链
-    static func playURL(for track: Track) async throws -> URL {
-        // 1. 本身是网易云曲目，直取
-        if track.source == .netease,
-           let u = try? await NetEaseAPI.playURL(songID: track.rawID) {
-            return u
-        }
+/// 一条可播候选（音源 + 容器格式）
+struct PlayCandidate {
+    let url: URL
+    let ext: String
+    let label: String
+}
 
+enum Resolver {
+    /// 按优先级返回全部候选。播放器从前往后试，发现只给了试听片段就自动换下一个。
+    static func candidates(for track: Track) async -> [PlayCandidate] {
+        var out: [PlayCandidate] = []
         let queries = ["\(track.title) \(track.artist)", track.title]
 
-        // 2. 用「歌名 + 歌手」去网易云找同曲：覆盖面最好，也不会返回试听广告
-        for q in queries {
-            guard let list = try? await NetEaseAPI.search(q, limit: 10), !list.isEmpty else { continue }
-            for cand in ranked(list, like: track) {
-                if let u = try? await NetEaseAPI.playURL(songID: cand.rawID) {
-                    return u
+        // 1. 网易云：只要整首（接口内部已挡掉 freeTrialInfo 和小文件）
+        if track.source == .netease,
+           let u = try? await NetEaseAPI.playURL(songID: track.rawID) {
+            out.append(PlayCandidate(url: u, ext: "mp3", label: "网易云"))
+        }
+        if !out.contains(where: { $0.label == "网易云" }) {
+            for q in queries {
+                guard let list = try? await NetEaseAPI.search(q, limit: 10), !list.isEmpty else { continue }
+                var got = false
+                for cand in ranked(list, like: track) {
+                    if let u = try? await NetEaseAPI.playURL(songID: cand.rawID) {
+                        out.append(PlayCandidate(url: u, ext: "mp3", label: "网易云"))
+                        got = true
+                        break
+                    }
                 }
+                if got { break }
             }
         }
 
-        // 3. 回退酷我：先直取原 rid，再按名字重搜
+        // 2. B 站：覆盖面最大的整曲音轨（M4A）
+        if let u = try? await BiliAPI.playURL(title: track.title,
+                                             artist: track.artist,
+                                             expect: track.duration) {
+            out.append(PlayCandidate(url: u, ext: "m4a", label: "B 站"))
+        }
+
+        // 3. 酷我：先直取原 rid，再按名字重搜
         if track.source == .kuwo,
            let u = try? await KuwoAPI.playURL(rid: track.rawID) {
-            return u
+            out.append(PlayCandidate(url: u, ext: "mp3", label: "酷我"))
         }
-        for q in queries {
-            guard let list = try? await KuwoAPI.search(q, limit: 8) else { continue }
-            for cand in ranked(list, like: track) where !cand.rawID.isEmpty {
-                if let u = try? await KuwoAPI.playURL(rid: cand.rawID) {
-                    return u
+        if !out.contains(where: { $0.label == "酷我" }) {
+            for q in queries {
+                guard let list = try? await KuwoAPI.search(q, limit: 8) else { continue }
+                var got = false
+                for cand in ranked(list, like: track) where !cand.rawID.isEmpty {
+                    if let u = try? await KuwoAPI.playURL(rid: cand.rawID) {
+                        out.append(PlayCandidate(url: u, ext: "mp3", label: "酷我"))
+                        got = true
+                        break
+                    }
                 }
+                if got { break }
             }
         }
-        // 4. 最后兜底：Audius（国外公开曲库，完整音频）
+
+        // 4. Audius：国外公开曲库
         if let u = try? await AudiusAPI.playURL(title: track.title, artist: track.artist) {
-            return u
+            out.append(PlayCandidate(url: u, ext: "mp3", label: "Audius"))
         }
-        throw NetError.noPlayable
+
+        return out
+    }
+
+    /// 兼容旧调用：只取第一条
+    static func playURL(for track: Track) async throws -> URL {
+        guard let first = await candidates(for: track).first else {
+            throw NetError.noPlayable
+        }
+        return first.url
     }
 
     /// 按「歌名吻合 + 歌手吻合 + 时长接近」排序，翻唱/伴奏/Live 往后排
