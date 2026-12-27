@@ -43,6 +43,14 @@ enum HDMode: String, CaseIterable, Identifiable {
 final class DownloadCenter: ObservableObject {
     static let shared = DownloadCenter()
 
+    /// 收藏无损的额度：4 GB（一首无损约 50MB，够 70 多首）；满了就不再下，已有的不动
+    static let losslessQuota: Int64 = 4 * 1024 * 1024 * 1024
+
+    /// 额度是不是已经满了
+    @Published private(set) var quotaFull: Bool = false
+    /// 收藏无损当前占用
+    @Published private(set) var retainedBytes: Int64 = 0
+
     /// 还没补成高清的收藏（uid）
     @Published private(set) var pending: Set<String> = []
     @Published private(set) var isWifi: Bool = true
@@ -78,6 +86,7 @@ final class DownloadCenter: ObservableObject {
 
     /// 收藏列表变了：把还没补高清的排上队（启动、从后台回来也调一次）
     func syncFavorites(_ favs: [Track]) {
+        if quotaFull { return }
         for t in favs {
             if done.contains(t.uid) { continue }
             if failed.contains(t.uid) { continue }
@@ -134,6 +143,8 @@ final class DownloadCenter: ObservableObject {
 
     /// 用户清空了缓存：把"已补好"的记录擦掉，收藏重新排队
     func resetAfterClear(_ favs: [Track]) {
+        quotaFull = false
+        retainedBytes = 0
         done.removeAll()
         failed.removeAll()
         pending.removeAll()
@@ -159,16 +170,23 @@ final class DownloadCenter: ObservableObject {
 
     private func downloadHD(_ t: Track) async {
         let key = AudioCache.songKey(t)
-        // 已经是高清就不用再下一遍
-        if await AudioCache.shared.isHigh(t) {
+        // 已经是无损就不用再下一遍
+        let had = await AudioCache.shared.label(for: key) ?? ""
+        if had.contains("无损") {
             done.insert(t.uid)
             pending.remove(t.uid)
             return
         }
 
+        retainedBytes = await AudioCache.shared.retainedBytes()
+        if retainedBytes >= DownloadCenter.losslessQuota {
+            quotaFull = true
+            return
+        }
+
         var pick: SourcePick? = nil
         for _ in 0..<2 {
-            pick = await SourceRace.hdPick(t)
+            pick = await SourceRace.losslessPick(t)
             if pick != nil { break }
             try? await Task.sleep(nanoseconds: 800_000_000)
         }
@@ -181,12 +199,22 @@ final class DownloadCenter: ObservableObject {
             _ = try await AudioCache.shared.fetch(remote: p.url, key: key, ext: p.ext,
                                                  referer: p.referer, label: p.display,
                                                  overwrite: true)
+            retainedBytes = await AudioCache.shared.retainedBytes()
+            if retainedBytes >= DownloadCenter.losslessQuota { quotaFull = true }
             done.insert(t.uid)
             failed.remove(t.uid)
             pending.remove(t.uid)
             Library.shared.scheduleCacheRefresh()
         } catch {
             failed.insert(t.uid)
+        }
+    }
+
+    /// 刷新额度占用（我的页展示用）
+    func refreshQuota() {
+        Task { @MainActor in
+            retainedBytes = await AudioCache.shared.retainedBytes()
+            quotaFull = retainedBytes >= DownloadCenter.losslessQuota
         }
     }
 }

@@ -253,6 +253,30 @@ enum SourceRace {
         }
     }
 
+    /// 收藏补无损：先 QQ/网易云要 flac，拿不到再退 320k
+    static func losslessPick(_ t: Track) async -> SourcePick? {
+        if AggAPI.usable {
+            let q = "\(t.title) \(t.artist)"
+            if t.source == .qq,
+               let r = await AggAPI.playURL(platform: "tencent", id: t.rawID, query: q, quality: "lossless") {
+                return SourcePick(key: .qq, label: "QQ 音乐", quality: "无损",
+                                  url: r.url, ext: r.ext, referer: nil)
+            }
+            let hits = await AggAPI.search("tencent", q, limit: 6)
+            if let best = AggAPI.best(hits, title: t.title, artist: t.artist),
+               let r = await AggAPI.playURL(platform: "tencent", id: best.id, query: q, quality: "lossless") {
+                return SourcePick(key: .qq, label: "QQ 音乐", quality: "无损",
+                                  url: r.url, ext: r.ext, referer: nil)
+            }
+            if let r = await AggAPI.playURL(platform: "applemusic", id: t.rawID,
+                                            query: q, quality: "lossless") {
+                return SourcePick(key: .apple, label: "Apple", quality: "无损",
+                                  url: r.url, ext: r.ext, referer: nil)
+            }
+        }
+        return await hdPick(t)
+    }
+
     /// 收藏补高清：只要最高码率那几路（QQ 320k / 网易云 320k / 酷我 320k），最后才退 B 站
     static func hdPick(_ t: Track) async -> SourcePick? {
         for s in [Source.qq, .netease, .kuwo] {

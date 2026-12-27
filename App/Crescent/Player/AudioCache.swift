@@ -163,6 +163,25 @@ actor AudioCache {
         try? fm.removeItem(at: metaPath(key))
     }
 
+    /// 收藏（保留）那批文件一共占多少
+    func retainedBytes() -> Int64 {
+        guard let files = try? fm.contentsOfDirectory(at: dir,
+                                                      includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        var total: Int64 = 0
+        for f in files where !f.hasDirectoryPath {
+            guard retained.contains(f.deletingPathExtension().lastPathComponent) else { continue }
+            let s = (try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            total += Int64(s)
+        }
+        return total
+    }
+
+    func size(for key: String) -> Int64 {
+        guard let f = local(for: key) else { return 0 }
+        let s = (try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        return Int64(s)
+    }
+
     func setRetained(_ keys: [String]) {
         retained = Set(keys.map { hashName($0) })
     }

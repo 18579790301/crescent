@@ -463,7 +463,10 @@ final class PlayerEngine: ObservableObject {
             if secs.isFinite, secs > 1 {
                 self.commit(item: item, seconds: secs, pick: pick, track: track)
             } else {
-                self.exhausted(track: track, token: token)
+                // 这份缓存坏了（比如换成了 flac 但解不了），删掉重取
+                await AudioCache.shared.evict(for: AudioCache.songKey(track))
+                guard token == self.loadToken else { return }
+                self.beginLoad(track, token: token)
             }
         }
     }

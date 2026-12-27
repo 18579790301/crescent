@@ -15,6 +15,9 @@ struct MeView: View {
     @State private var hdMode = HDMode.current
 
     @ObservedObject private var dl = DownloadCenter.shared
+    @ObservedObject private var up = Updater.shared
+
+    @State private var showUpdate = false
 
     @ObservedObject private var theme = AppTheme.shared
 
@@ -23,6 +26,16 @@ struct MeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 profile
                 stats
+                if dl.retainedBytes > 0 {
+                    HStack(spacing: 6) {
+                        Image(systemName: "waveform.badge.magnifyingglass")
+                            .font(.system(size: 11))
+                        Text("收藏无损已占 \(fmtBytes(dl.retainedBytes)) / 上限 \(fmtBytes(DownloadCenter.losslessQuota))\(dl.quotaFull ? " · 已满，不再补" : "")")
+                            .font(.system(size: 11))
+                    }
+                    .foregroundColor(T.ink2)
+                    .padding(.top, 6)
+                }
                 if !dl.pending.isEmpty {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.down.circle")
@@ -42,7 +55,11 @@ struct MeView: View {
             .padding(.bottom, 140)
         }
         .background(T.bg.ignoresSafeArea())
-        .task { await lib.refreshCacheSize() }
+        .task {
+            await lib.refreshCacheSize()
+            dl.refreshQuota()
+            await Updater.shared.check(quiet: true)
+        }
         .confirmationDialog(
             "清除缓存？",
             isPresented: $showClearConfirm,
@@ -73,6 +90,10 @@ struct MeView: View {
                 }
             }
             Button("取消", role: .cancel) {}
+        }
+        .sheet(isPresented: $showUpdate) {
+            UpdateSheet()
+                .environmentObject(lib)
         }
         .confirmationDialog("收藏后什么时候下高清", isPresented: $showHDMode, titleVisibility: .visible) {
             ForEach(HDMode.allCases) { m in
@@ -372,6 +393,37 @@ struct MeView: View {
             HLine()
 
             Button {
+                showUpdate = true
+                Task { await Updater.shared.check(quiet: false) }
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("检查更新")
+                            .font(.system(size: 14))
+                            .foregroundColor(T.ink)
+                        Text("当前 \(AppInfo.versionText)")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(T.ink2)
+                    }
+                    Spacer()
+                    if up.hasNew, let v = up.latest?.version {
+                        Text("有新版本 V\(v)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(T.accent)
+                    } else if up.latest != nil {
+                        Text("已是最新")
+                            .font(.system(size: 13))
+                            .foregroundColor(T.ink2)
+                    }
+                    Text("›").foregroundColor(T.ink3)
+                }
+                .frame(height: 60)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            HLine()
+
+            Button {
                 info = .about
             } label: {
                 HStack {
@@ -585,6 +637,109 @@ struct MeInfoSheet: View {
         case .apple: return "整首，外文与古典曲目补位"
         case .ytm: return "整首，外文与冷门曲目补位"
         case .kugou: return "只贡献搜索结果，不参与播放"
+        }
+    }
+}
+
+// MARK: - 检查更新
+
+struct UpdateSheet: View {
+    @EnvironmentObject var lib: Library
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var up = Updater.shared
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(up.hasNew ? "有新版本" : "版本信息")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundColor(T.ink)
+                        Spacer()
+                        if let v = up.latest?.version {
+                            Text("V\(v)")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(T.accent)
+                        }
+                    }
+
+                    Text("你现在是 \(AppInfo.versionText)")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(T.ink2)
+
+                    if up.checking {
+                        HStack(spacing: 8) {
+                            ProgressView().scaleEffect(0.8)
+                            Text("正在查最新版本…")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(T.ink2)
+                        }
+                        .padding(.top, 6)
+                    }
+
+                    if let msg = up.message, up.latest == nil {
+                        Text(msg)
+                            .font(.system(size: 12.5))
+                            .foregroundColor(T.ink2)
+                            .padding(.top, 6)
+                    }
+
+                    if let info = up.latest {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("更新内容")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(T.ink3)
+                            Text(info.notes)
+                                .font(.system(size: 13))
+                                .foregroundColor(T.ink)
+                                .lineSpacing(4)
+                        }
+                        .padding(.top, 6)
+
+                        Button {
+                            up.openDownloadPage()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.down.circle.fill")
+                                Text(up.hasNew ? "去下载新版本" : "打开发布页")
+                            }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(T.card)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(T.accent)
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 8)
+
+                        Text("下载完的 IPA 用 Sideloadly 覆盖安装即可，歌单、收藏和缓存的歌都会留着。iOS 不允许自签 App 自己安装自己，所以最后这一步必须你点一下。")
+                            .font(.system(size: 11))
+                            .foregroundColor(T.ink3)
+                            .lineSpacing(3)
+                    }
+
+                    Button {
+                        Task { await Updater.shared.check(quiet: false) }
+                    } label: {
+                        Text("重新检查")
+                            .font(.system(size: 12.5))
+                            .foregroundColor(T.ink2)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 4)
+                }
+                .padding(18)
+            }
+            .background(T.bg.ignoresSafeArea())
+            .navigationTitle("检查更新")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") { dismiss() }
+                }
+            }
         }
     }
 }
