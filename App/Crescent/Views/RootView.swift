@@ -56,7 +56,7 @@ struct RootView: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(Color(hex: 0x101118).opacity(0.92))
+                    .background(T.navy.opacity(0.92))
                     .clipShape(Capsule())
                     .shadow(color: .black.opacity(0.2), radius: 10, x: 0, y: 4)
                     .padding(.top, 8)
@@ -131,7 +131,7 @@ struct MiniPlayer: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(Color.black.opacity(0.05), lineWidth: 0.5)
             )
-            .shadow(color: Color(hex: 0x101428).opacity(0.14), radius: 12, x: 0, y: 5)
+            .shadow(color: T.navy.opacity(0.14), radius: 12, x: 0, y: 5)
             .contentShape(Rectangle())
             .onTapGesture { onTap() }
         }

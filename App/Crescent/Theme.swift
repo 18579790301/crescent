@@ -31,36 +31,33 @@ extension Color {
 }
 
 enum T {
-    // 背景与卡片
-    static let bg       = Color.dyn(0xF6F6F8, 0x0A0B0F)   // 页面底
-    static let bgGroup  = Color.dyn(0xEFEFF3, 0x14151B)   // 分组底
-    static let card     = Color.dyn(0xFFFFFF, 0x17181F)   // 卡片
-    static let field    = Color.dyn(0xEDEDF1, 0x1D1E26)   // 搜索框
-    static let tagBg    = Color.dyn(0xF0F0F5, 0x23242D)   // 小标签
-    static let chipBg   = Color.dyn(0xEBEBF0, 0x23242D)   // 未选中胶囊
-    static let chipInk  = Color.dyn(0x5C5C63, 0xC9C9D2)
+    // 暖纸白承载浏览页面，深海蓝承载夜间层次；青玉绿是主操作色。
+    static let bg        = Color.dyn(0xF5F3ED, 0x0C1823)
+    static let bgGroup   = Color.dyn(0xEBE9E1, 0x132330)
+    static let card      = Color.dyn(0xFFFDF8, 0x142635)
+    static let field     = Color.dyn(0xEAE9E2, 0x1B3040)
+    static let tagBg     = Color.dyn(0xEFEEE8, 0x1D3443)
+    static let chipBg    = Color.dyn(0xE9E7DF, 0x1B3040)
+    static let chipInk   = Color.dyn(0x607078, 0xCCD7D6)
 
     // 文字
-    static let ink      = Color.dyn(0x101118, 0xF3F3F6)
-    static let ink2     = Color.dyn(0x8A8A90, 0x9B9BA4)
-    static let ink3     = Color.dyn(0xB4B4BA, 0x6C6C75)
+    static let ink       = Color.dyn(0x202B36, 0xF1F2EC)
+    static let ink2      = Color.dyn(0x687582, 0xAAB8BF)
+    static let ink3      = Color.dyn(0x9AA5AD, 0x748891)
 
     // 品牌色
-    static let navy     = Color.dyn(0x1B2440, 0x24304F)
-    static let accent   = Color.dyn(0x1B2440, 0xE9C178)   // 选中/强调（深色下用金色）
-    static let gold     = Color.dyn(0xC08A3E, 0xE9C178)
-    static let goldSoft = Color.dyn(0xE9C178, 0xF2D9A6)
+    static let navy      = Color.dyn(0x102638, 0x183549)
+    static let accent    = Color.dyn(0x2F8276, 0x9EE0C9)
+    static let gold      = Color.dyn(0xB9823D, 0xD9AD69)
+    static let goldSoft  = Color.dyn(0xC9964E, 0xF0CF90)
 
-    static let line     = Color.dyn(0xE9E9EE, 0x25262E)
-    static let blue     = Color.dyn(0x2F6BFF, 0x74A0FF)
-    static let green    = Color.dyn(0x34C759, 0x3DD468)
-    static let red      = Color.dyn(0xE23B3B, 0xFF6B6B)
-    static let highlight = Color.dyn(0xFBF4E8, 0x2A2318)  // 当前播放行
-
-    /// 播放页以前固定这块深底，现在跟着外观走，留个名字兼容旧引用
-    static let dark     = Color.dyn(0x0A0C16, 0x0A0C16)
+    static let line      = Color.dyn(0xE7E5DC, 0x263B49)
+    static let blue      = Color.dyn(0x587F99, 0x83B5D1)
+    static let green     = Color.dyn(0x368C6D, 0x75D3A9)
+    static let red       = Color.dyn(0xC45E55, 0xEF8076)
+    static let highlight = Color.dyn(0xE9F2EC, 0x1A3940)
+    static let dark      = Color.dyn(0x0C1823, 0x0C1823)
 }
-
 // MARK: - 卡片
 
 struct CardBG: ViewModifier {

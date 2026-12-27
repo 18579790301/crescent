@@ -122,7 +122,7 @@ struct MeView: View {
                 Circle()
                     .fill(
                         LinearGradient(
-                            colors: [Color(hex: 0x2A3560), Color(hex: 0x151B33)],
+                            colors: [Color(hex: 0x24576A), Color(hex: 0x153541)],
                             startPoint: .topLeading, endPoint: .bottomTrailing
                         )
                     )

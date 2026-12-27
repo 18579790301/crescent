@@ -293,10 +293,10 @@ struct DiscoverView: View {
                 }
                 Button {
                     playBang(BangCard(id: 0, title: "每日随机", subtitle: "每次都不一样",
-                                      colors: [0x8C6A2E, 0x5E441C], word: nil))
+                                      colors: [0x3B8176, 0x1B4252], word: nil))
                 } label: {
                     bangTile(BangCard(id: 0, title: "每日随机", subtitle: "每次都不一样",
-                                      colors: [0x8C6A2E, 0x5E441C], word: nil))
+                                      colors: [0x3B8176, 0x1B4252], word: nil))
                 }
                 .buttonStyle(.plain)
             }
@@ -391,7 +391,7 @@ struct DiscoverView: View {
             Button { selectedTab = 2 } label: {
                 ZStack(alignment: .leading) {
                     LinearGradient(
-                        colors: [Color(hex: 0x1A2A63), Color(hex: 0x2B2058), Color(hex: 0x40203F)],
+                        colors: [Color(hex: 0x15384A), Color(hex: 0x23615F), Color(hex: 0x4A7668)],
                         startPoint: .topLeading, endPoint: .bottomTrailing
                     )
                     HStack(spacing: 0) {

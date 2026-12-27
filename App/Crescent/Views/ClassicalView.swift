@@ -150,17 +150,17 @@ struct ClassicalView: View {
 
     private func composerColors(_ name: String) -> [Color] {
         let table: [String: [UInt32]] = [
-            "巴赫": [0x3B4E86, 0x22305C],
-            "莫扎特": [0x7B5138, 0x4A2E1F],
-            "贝多芬": [0x3E5F4C, 0x243B2E],
-            "肖邦": [0x8A3F46, 0x55242A],
-            "德彪西": [0x4A4576, 0x2B2749],
-            "维瓦尔第": [0x7A6031, 0x4A3A1B],
-            "柴可夫斯基": [0x2F4A6B, 0x1A2C42],
-            "拉赫玛尼诺夫": [0x5C3A5E, 0x33203A]
+            "巴赫": [0x456C7D, 0x243C50],
+            "莫扎特": [0x9E6C4D, 0x593D2D],
+            "贝多芬": [0x52715E, 0x2A4336],
+            "肖邦": [0xA2676A, 0x593840],
+            "德彪西": [0x5E728C, 0x303E53],
+            "维瓦尔第": [0xA98649, 0x55462C],
+            "柴可夫斯基": [0x4B7188, 0x263D52],
+            "拉赫玛尼诺夫": [0x766676, 0x393744]
         ]
         if let c = table[name] { return [Color(hex: c[0]), Color(hex: c[1])] }
-        return [Color(hex: 0x2A3560), Color(hex: 0x0F1428)]
+        return [Color(hex: 0x244B5B), Color(hex: 0x142A38)]
     }
 
     // MARK: - 今日曲单
@@ -177,7 +177,7 @@ struct ClassicalView: View {
             } else {
                 ZStack(alignment: .leading) {
                     LinearGradient(
-                        colors: [Color(hex: 0x1B2340), Color(hex: 0x3A2438)],
+                        colors: [Color(hex: 0x143748), Color(hex: 0x367367)],
                         startPoint: .topLeading, endPoint: .bottomTrailing
                     )
                     VStack(alignment: .leading, spacing: 5) {
