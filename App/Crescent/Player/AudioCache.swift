@@ -6,7 +6,12 @@ actor AudioCache {
     static let shared = AudioCache()
 
     private let fm = FileManager.default
-    private var inFlight: [String: Task<URL, Error>] = [:]
+    private struct Flight {
+        let id: UUID
+        let task: Task<URL, Error>
+        let isHigh: Bool
+    }
+    private var inFlight: [String: Flight] = [:]
     private let limitBytes: Int64 = 500 * 1024 * 1024
 
     /// 已收藏歌的哈希名：满了也不删
@@ -41,8 +46,13 @@ actor AudioCache {
     /// "歌名|主唱|时长(按 5 秒对齐)"，同一首歌不管从哪家来都算同一把钥匙
     static func songKey(_ t: Track) -> String {
         let main = t.artist.split(separator: "/").first.map(String.init) ?? t.artist
+        let base = "song|" + norm(t.title) + "|" + norm(main)
+        guard t.duration.isFinite, t.duration > 0 else {
+            let variant = t.rawID.isEmpty ? t.uid : "\(t.source.rawValue):\(t.rawID)"
+            return base + "|unknown-duration|" + norm(variant)
+        }
         let bucket = Int((t.duration / 5).rounded()) * 5
-        return "song|" + norm(t.title) + "|" + norm(main) + "|" + String(bucket)
+        return base + "|" + String(bucket)
     }
 
     private func hashName(_ key: String) -> String {
@@ -121,8 +131,16 @@ actor AudioCache {
                label: String? = nil, overwrite: Bool = false) async throws -> URL {
         if !overwrite, let hit = local(for: key) { return hit }
 
-        let flightKey = key + "#" + ext + (overwrite ? "#o" : "")
-        if let running = inFlight[flightKey] { return try await running.value }
+        // Only one writer may target a song at a time, even when sources return different formats.
+        let flightKey = key
+        if let running = inFlight[flightKey] {
+            if !overwrite || running.isHigh { return try await running.task.value }
+            // A high quality request waits for a regular cache download, then upgrades it.
+            _ = try? await running.task.value
+            if inFlight[flightKey]?.id == running.id { inFlight[flightKey] = nil }
+            return try await fetch(remote: remote, key: key, ext: ext, referer: referer,
+                                   label: label, overwrite: true)
+        }
 
         let target = path(for: key, ext: ext)
         let task = Task<URL, Error> {
@@ -150,8 +168,11 @@ actor AudioCache {
             }
             return target
         }
-        inFlight[flightKey] = task
-        defer { inFlight[flightKey] = nil }
+        let flightID = UUID()
+        inFlight[flightKey] = Flight(id: flightID, task: task, isHigh: overwrite)
+        defer {
+            if inFlight[flightKey]?.id == flightID { inFlight[flightKey] = nil }
+        }
         let url = try await task.value
         trimIfNeeded()
         return url

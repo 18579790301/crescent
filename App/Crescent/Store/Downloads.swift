@@ -53,7 +53,7 @@ final class DownloadCenter: ObservableObject {
 
     /// 还没补成高清的收藏（uid）
     @Published private(set) var pending: Set<String> = []
-    @Published private(set) var isWifi: Bool = true
+    @Published private(set) var isWifi: Bool = false
 
     private let monitor = NWPathMonitor()
     private var started = false
@@ -63,6 +63,8 @@ final class DownloadCenter: ObservableObject {
     private var done: Set<String> = []
     /// 下载失败过的，等下次机会再试
     private var failed: Set<String> = []
+    private var pathKnown = false
+    private var lastFavorites: [Track] = []
 
     private init() {}
 
@@ -77,8 +79,14 @@ final class DownloadCenter: ObservableObject {
                 guard let self else { return }
                 let was = self.isWifi
                 self.isWifi = wifi
-                if wifi && !was { self.pump() }
-                if wifi { self.pump() }
+                let firstPath = !self.pathKnown
+                self.pathKnown = true
+                if wifi && (!was || firstPath) {
+                    self.failed.removeAll()
+                    self.syncFavorites(self.lastFavorites)
+                } else if wifi {
+                    self.pump()
+                }
             }
         }
         monitor.start(queue: DispatchQueue(label: "crescent.net.monitor"))
@@ -86,15 +94,23 @@ final class DownloadCenter: ObservableObject {
 
     /// 收藏列表变了：把还没补高清的排上队（启动、从后台回来也调一次）
     func syncFavorites(_ favs: [Track]) {
+        lastFavorites = favs
         if quotaFull { return }
         for t in favs {
             if done.contains(t.uid) { continue }
-            if failed.contains(t.uid) { continue }
+            failed.remove(t.uid)
             queue.removeAll { $0.uid == t.uid }
             queue.append(t)
             pending.insert(t.uid)
         }
         pump()
+    }
+
+    /// Foreground entry is a fresh retry opportunity for downloads that failed earlier.
+    func retryPendingFavorites() {
+        guard !quotaFull else { return }
+        failed.removeAll()
+        syncFavorites(lastFavorites)
     }
 
     func enqueueHD(_ t: Track) {
@@ -157,7 +173,7 @@ final class DownloadCenter: ObservableObject {
     private func pump() {
         guard !running, !queue.isEmpty else { return }
         // 选了「只在 Wi-Fi」又没连 Wi-Fi，就只挂着等
-        if HDMode.current == .wifiOnly && !isWifi { return }
+        if HDMode.current == .wifiOnly && (!pathKnown || !isWifi) { return }
 
         let t = queue.removeFirst()
         running = true
@@ -181,6 +197,9 @@ final class DownloadCenter: ObservableObject {
         retainedBytes = await AudioCache.shared.retainedBytes()
         if retainedBytes >= DownloadCenter.losslessQuota {
             quotaFull = true
+            pending.remove(t.uid)
+            for queued in queue { pending.remove(queued.uid) }
+            queue.removeAll()
             return
         }
 

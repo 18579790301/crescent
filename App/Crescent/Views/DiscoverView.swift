@@ -470,6 +470,16 @@ struct DiscoverView: View {
         loadingReco = true
         defer { loadingReco = false }
 
+        let cacheKey = "discover.recommendations.v1"
+        if !force && !lib.clearOnLaunch,
+           let data = UserDefaults.standard.data(forKey: cacheKey),
+           let cached = try? JSONDecoder().decode([Track].self, from: data),
+           !cached.isEmpty {
+            reco = cached
+            CoverIndex.shared.prefetch(cached)
+            return
+        }
+
         async let a = KuwoAPI.bang(16, limit: 40)
         async let b = KuwoAPI.bang(17, limit: 40)
         async let c = KuwoAPI.bang(93, limit: 40)
@@ -497,6 +507,9 @@ struct DiscoverView: View {
             if pickedIDs.insert(t.uid).inserted { picked.append(t) }
         }
         reco = picked
+        if let data = try? JSONEncoder().encode(picked) {
+            UserDefaults.standard.set(data, forKey: cacheKey)
+        }
         CoverIndex.shared.prefetch(picked)
     }
 

@@ -26,7 +26,19 @@ enum Net {
     static let mobileUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.4 Mobile/15E148 Safari/604.1"
 
     /// 最近一次网络错误的可读描述，供界面提示使用
-    static var lastError: String = ""
+    private static let errorLock = NSLock()
+    private static var storedLastError = ""
+    static var lastError: String {
+        errorLock.lock()
+        defer { errorLock.unlock() }
+        return storedLastError
+    }
+
+    private static func recordError(_ value: String) {
+        errorLock.lock()
+        storedLastError = value
+        errorLock.unlock()
+    }
 
     /// 独立会话：显式允许蜂窝/计费网络、不等网络就绪、不吃本地缓存
     static let session: URLSession = {
@@ -64,7 +76,7 @@ enum Net {
             let (data, resp) = try await session.data(for: req)
             if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
                 let msg = "\(url.host ?? "") HTTP \(http.statusCode)"
-                lastError = msg
+                recordError(msg)
                 throw NetError.badURL(msg)
             }
             return data
@@ -73,7 +85,7 @@ enum Net {
         } catch {
             let ns = error as NSError
             let msg = "\(url.host ?? "") \(ns.code) \(ns.localizedDescription)"
-            lastError = msg
+            recordError(msg)
             throw NetError.transport(msg)
         }
     }
@@ -106,7 +118,7 @@ enum Net {
             let (data, resp) = try await session.data(for: req)
             if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
                 let msg = "\(url.host ?? "") HTTP \(http.statusCode)"
-                lastError = msg
+                recordError(msg)
                 throw NetError.badURL(msg)
             }
             guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -118,7 +130,7 @@ enum Net {
         } catch {
             let ns = error as NSError
             let msg = "\(url.host ?? "") \(ns.code) \(ns.localizedDescription)"
-            lastError = msg
+            recordError(msg)
             throw NetError.transport(msg)
         }
     }

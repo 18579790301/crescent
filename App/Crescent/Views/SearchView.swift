@@ -239,6 +239,7 @@ struct SearchView: View {
 
         // 缓存里有的先端上来，别让人干等
         if let hit = await SearchCache.shared.get(kw) {
+            guard !Task.isCancelled else { return }
             results = hit
             searching = false
             didSearch = true
@@ -255,30 +256,25 @@ struct SearchView: View {
         results = []
 
         // 六家里谁先回来谁先上屏：网易云一般 1 秒内就有结果，不用等最慢的那家
-        let stream = AsyncStream<[Track]> { cont in
-            Task.detached(priority: .userInitiated) {
-                await withTaskGroup(of: [Track].self) { group in
-                    group.addTask { await boundedSearch(6) { try await NetEaseAPI.search(kw, limit: 20) } }
-                    group.addTask { await boundedSearch(6) { try await KuwoAPI.search(kw, limit: 30) } }
-                    group.addTask { await boundedSearch(6) { try await KugouAPI.search(kw, limit: 20) } }
-                    group.addTask { await boundedSearch(5) { await AggAPI.tracks(kw, limit: 5) } }
-                    group.addTask { await boundedSearch(5) { try await BiliAPI.tracks(kw, limit: 10) } }
-                    group.addTask { await boundedSearch(5) { try await AudiusAPI.tracks(kw, limit: 6) } }
-                    for await part in group {
-                        cont.yield(part)
-                    }
-                }
-                cont.finish()
-            }
-        }
+        await withTaskGroup(of: [Track].self) { group in
+            group.addTask { await boundedSearch(6) { try await NetEaseAPI.search(kw, limit: 20) } }
+            group.addTask { await boundedSearch(6) { try await KuwoAPI.search(kw, limit: 30) } }
+            group.addTask { await boundedSearch(6) { try await KugouAPI.search(kw, limit: 20) } }
+            group.addTask { await boundedSearch(5) { await AggAPI.tracks(kw, limit: 5) } }
+            group.addTask { await boundedSearch(5) { try await BiliAPI.tracks(kw, limit: 10) } }
+            group.addTask { await boundedSearch(5) { try await AudiusAPI.tracks(kw, limit: 6) } }
 
-        for await part in stream {
-            if Task.isCancelled { return }
-            for t in part where !seen.contains(t.uid) {
-                seen.insert(t.uid)
-                collected.append(t)
+            for await part in group {
+                guard !Task.isCancelled else {
+                    group.cancelAll()
+                    break
+                }
+                for t in part where !seen.contains(t.uid) {
+                    seen.insert(t.uid)
+                    collected.append(t)
+                }
+                results = rankAndTrim(collected, kw: kw)
             }
-            results = rankAndTrim(collected, kw: kw)
         }
 
         if Task.isCancelled { return }

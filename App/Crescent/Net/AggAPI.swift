@@ -18,20 +18,31 @@ enum AggAPI {
     static let base = "https://music.op.wiki"
 
     // 连不上就别一直干等：连续失败两次，三分钟内绕开这条路，其它音源照常用
-    static var blockedUntil = Date.distantPast
+    private static let stateLock = NSLock()
+    private static var storedBlockedUntil = Date.distantPast
     private static var failStreak = 0
+
+    static var blockedUntil: Date {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return storedBlockedUntil
+    }
 
     static var usable: Bool { Date() > blockedUntil }
 
     static func markFail() {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         failStreak += 1
         if failStreak >= 2 {
-            blockedUntil = Date().addingTimeInterval(180)
+            storedBlockedUntil = Date().addingTimeInterval(180)
             failStreak = 0
         }
     }
 
     static func markOK() {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         failStreak = 0
     }
 

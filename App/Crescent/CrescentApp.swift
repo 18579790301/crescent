@@ -25,7 +25,10 @@ struct CrescentApp: App {
                 .preferredColorScheme(theme.mode.scheme)
                 .onChange(of: scenePhase) { phase in
                     // 从别的 App / 语音对话切回来，接着放刚才被打断的
-                    if phase == .active { PlayerEngine.shared.resumeAfterInterruption() }
+                    if phase == .active {
+                        PlayerEngine.shared.resumeAfterInterruption()
+                        DownloadCenter.shared.retryPendingFavorites()
+                    }
                 }
         }
     }

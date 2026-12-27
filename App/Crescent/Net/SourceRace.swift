@@ -156,6 +156,7 @@ enum SourceRace {
     private enum Outcome {
         case pick(SourcePick)
         case tick(Source?)   // 谁跑完了没结果；nil 表示总超时的那个闹钟
+        case window
     }
 
     /// 所有源并发抢跑，按"谁先到"往 feed 里塞。
@@ -192,6 +193,7 @@ enum SourceRace {
             let t0 = Date()
             var buffered: [SourcePick] = []
             var flushed = false
+            var windowExpired = window <= 0
 
             func flush() {
                 guard !flushed else { return }
@@ -216,10 +218,17 @@ enum SourceRace {
                     try? await Task.sleep(nanoseconds: UInt64(overall * 1_000_000_000))
                     return .tick(nil)
                 }
+                group.addTask {
+                    try? await Task.sleep(nanoseconds: UInt64(max(0, window) * 1_000_000_000))
+                    return .window
+                }
 
                 outer: for await o in group {
                     let elapsed = Date().timeIntervalSince(t0)
                     switch o {
+                    case .window:
+                        windowExpired = true
+                        if !highOnly { flush() }
                     case .tick(let s):
                         if let s = s, premierSet.contains(s) {
                             premierPending = max(premierPending - 1, 0)
@@ -232,15 +241,14 @@ enum SourceRace {
                         let isPremier = premierSet.contains(p.key)
                         if isPremier {
                             gotPremier = true
-                            flush()
                             feed.emit(p)
+                            flush()
                         } else if highOnly {
                             // 高音质：低码率先扣着，不许抢先出声
                             buffered.append(p)
                             if premierPending == 0 { flush() }
-                        } else if elapsed < window {
+                        } else if !windowExpired && elapsed < window {
                             buffered.append(p)
-                            if elapsed >= window { flush() }
                         } else {
                             flush()
                             feed.emit(p)
@@ -268,7 +276,9 @@ enum SourceRace {
                 return SourcePick(key: .qq, label: "QQ 音乐", quality: "无损",
                                   url: r.url, ext: r.ext, referer: nil)
             }
-            if let r = await AggAPI.playURL(platform: "applemusic", id: t.rawID,
+            let appleHits = await AggAPI.search("applemusic", q, limit: 6)
+            if let apple = AggAPI.best(appleHits, title: t.title, artist: t.artist),
+               let r = await AggAPI.playURL(platform: "applemusic", id: apple.id,
                                             query: q, quality: "lossless") {
                 return SourcePick(key: .apple, label: "Apple", quality: "无损",
                                   url: r.url, ext: r.ext, referer: nil)
