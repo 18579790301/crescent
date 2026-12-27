@@ -88,13 +88,11 @@ struct PlaylistsView: View {
 
     private var listCard: some View {
         VStack(spacing: 0) {
-            // 全部音乐
-            Button {
-                guard !allTracks.isEmpty else {
-                    lib.toast = "还没有歌，先去发现页听听"
-                    return
-                }
-                player.playAll(allTracks, startAt: 0, origin: "全部音乐")
+            // 全部音乐：点进去先看有哪些歌，再挑一首播
+            NavigationLink {
+                AllMusicView(tracks: allTracks)
+                    .environmentObject(player)
+                    .environmentObject(lib)
             } label: {
                 HStack(spacing: 13) {
                     CoverArt(seed: "全部音乐", url: allTracks.first?.cover, size: 50, radius: 12)
@@ -109,11 +107,10 @@ struct PlaylistsView: View {
                     Spacer()
                     if player.playOrigin == "全部音乐" && player.isPlaying {
                         EqualizerIcon(color: T.gold)
-                    } else {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(T.ink3)
                     }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(T.ink3)
                 }
                 .padding(.vertical, 12)
                 .contentShape(Rectangle())
@@ -216,27 +213,51 @@ struct PlaylistDetailView: View {
         lib.playlists.first { $0.id == playlistID }
     }
 
+    /// 「我喜欢的音乐」跟着收藏走，「全部音乐」是收藏+各歌单去重
+    private var tracks: [Track] {
+        guard let pl = playlist else { return [] }
+        let raw: [Track]
+        if pl.name == "我喜欢的音乐" {
+            raw = lib.favorites + pl.tracks
+        } else if pl.name == "全部音乐" {
+            raw = lib.favorites + lib.playlists.flatMap { $0.tracks }
+        } else {
+            raw = pl.tracks
+        }
+        var seen = Set<String>()
+        return raw.filter { seen.insert($0.uid).inserted }
+    }
+
+    private var origin: String { playlist?.name ?? "歌单" }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                if let pl = playlist {
-                    if pl.tracks.isEmpty {
+                if playlist != nil {
+                    if tracks.isEmpty {
                         EmptyHint(text: "这个歌单还是空的\n在播放页点「加入歌单」就能存进来")
                             .padding(.top, 30)
                     } else {
-                        ForEach(Array(pl.tracks.enumerated()), id: \.element.uid) { idx, t in
-                            Button {
-                                player.playAll(pl.tracks, startAt: idx, origin: pl.name)
-                            } label: {
-                                row(t)
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                Button("从歌单移除", role: .destructive) {
-                                    lib.remove(t, from: playlistID)
+                        ForEach(Array(tracks.enumerated()), id: \.element.uid) { idx, t in
+                            HStack(spacing: 2) {
+                                Button {
+                                    player.playAll(tracks, startAt: idx, origin: origin)
+                                } label: {
+                                    row(t)
                                 }
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button(lib.isFavorite(t) ? "取消收藏" : "收藏") {
+                                        lib.toggleFavorite(t)
+                                    }
+                                    Button("从歌单移除", role: .destructive) {
+                                        lib.remove(t, from: playlistID)
+                                    }
+                                }
+                                HeartButton(track: t, compact: true)
+                                    .padding(.trailing, 8)
                             }
-                            if idx < pl.tracks.count - 1 { HLine().padding(.leading, 62) }
+                            if idx < tracks.count - 1 { HLine().padding(.leading, 62) }
                         }
                     }
                 }
@@ -248,9 +269,9 @@ struct PlaylistDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if let pl = playlist, !pl.tracks.isEmpty {
+                if playlist != nil, !tracks.isEmpty {
                     Button {
-                        player.playAll(pl.tracks, startAt: 0, origin: pl.name)
+                        player.playAll(tracks, startAt: 0, origin: origin)
                     } label: {
                         Image(systemName: "play.fill")
                     }
@@ -277,7 +298,89 @@ struct PlaylistDetailView: View {
                 .font(.system(size: 11))
                 .foregroundColor(T.ink3)
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 16)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+    }
+}
+
+// MARK: - 全部音乐
+
+struct AllMusicView: View {
+    let tracks: [Track]
+
+    @EnvironmentObject var player: PlayerEngine
+    @EnvironmentObject var lib: Library
+
+    @State private var query = ""
+
+    private var list: [Track] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return tracks }
+        return tracks.filter {
+            $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                if tracks.isEmpty {
+                    EmptyHint(text: "还没有歌，先去发现页听听")
+                        .padding(.top, 30)
+                } else {
+                    ForEach(Array(list.enumerated()), id: \.element.uid) { idx, t in
+                        HStack(spacing: 2) {
+                            Button {
+                                player.playAll(list, startAt: idx, origin: "全部音乐")
+                            } label: {
+                                row(t)
+                            }
+                            .buttonStyle(.plain)
+                            HeartButton(track: t, compact: true)
+                                .padding(.trailing, 8)
+                        }
+                        if idx < list.count - 1 { HLine().padding(.leading, 62) }
+                    }
+                }
+            }
+            .padding(.bottom, 140)
+        }
+        .background(T.bg.ignoresSafeArea())
+        .navigationTitle("全部音乐")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if !list.isEmpty {
+                    Button {
+                        player.playAll(list, startAt: 0, origin: "全部音乐")
+                    } label: {
+                        Image(systemName: "play.fill")
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ t: Track) -> some View {
+        HStack(spacing: 11) {
+            TrackCover(track: t, size: 42, radius: 10)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(player.current?.uid == t.uid ? T.gold : T.ink)
+                    .lineLimit(1)
+                Text("\(t.artist) · \(t.source.short)")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(T.ink2)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Text(fmtTime(t.duration))
+                .font(.system(size: 11))
+                .foregroundColor(T.ink3)
+        }
+        .padding(.leading, 16)
         .padding(.vertical, 8)
         .contentShape(Rectangle())
     }
