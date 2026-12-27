@@ -49,18 +49,10 @@ workflows:
           grep -nE "error:" /tmp/archive.log | head -60
           echo "=== tail ==="
           tail -30 /tmp/archive.log
-          out=0
           grep -nE "error:|BUILD FAILED|The following build commands failed|Command .* failed" /tmp/archive.log > "ci-error.log"
           echo "exit=$code" >> ci-error.log
           tail -40 /tmp/archive.log >> ci-error.log
-          GIT_TERMINAL_PROMPT=0 git checkout -q -B ci-log >/dev/null 2>&1
-          git add -f ci-error.log >/dev/null 2>&1
-          git -c user.email=ci@crescent.local -c user.name=ci-bot commit -q -m "ci: build error log" >/dev/null 2>&1
-          GIT_TERMINAL_PROMPT=0 git push -f origin ci-log > /tmp/push.log 2>&1
-          echo "push status=$?"
-          tail -5 /tmp/push.log
-          curl -s -m 30 --data-binary @ci-error.log "https://ntfy.sh/crescent-7f3k9q-ci" >/dev/null 2>&1
-          echo "log uploaded"
+          echo "Build log saved in the Codemagic job output."
           exit $code
       - name: Package into unsigned IPA
         script: |
@@ -70,8 +62,6 @@ workflows:
           zip -qry Crescent-unsigned.ipa Payload
           ls -lh Crescent-unsigned.ipa
           shasum -a 256 Crescent-unsigned.ipa
-          curl -sS -m 180 -H "Filename: Crescent-unsigned.ipa" --data-binary @Crescent-unsigned.ipa "https://ntfy.sh/crescent-ipa-v8x7q" || echo "upload failed"
-          echo "ipa uploaded"
 
     artifacts:
       - App/build/Crescent-unsigned.ipa
