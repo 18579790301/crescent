@@ -5,6 +5,13 @@ struct SearchView: View {
     @EnvironmentObject var lib: Library
     @Environment(\.dismiss) private var dismiss
 
+    /// 点了一行之后要干什么（发现页用来把第一个 tab 顶上来）
+    var onPick: (() -> Void)? = nil
+
+    init(onPick: (() -> Void)? = nil) {
+        self.onPick = onPick
+    }
+
     @State private var keyword = ""
     @State private var results: [Track] = []
     @State private var searching = false
@@ -149,53 +156,59 @@ struct SearchView: View {
 
     private func row(_ t: Track, idx: Int) -> some View {
         let isCurrent = player.current?.uid == t.uid
-        return Button {
-            player.playAll(filtered, startAt: idx, origin: "搜索：\(keyword)")
-        } label: {
-            HStack(spacing: 11) {
-                TrackCover(track: t, size: 42, radius: 10)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t.title)
-                        .font(.system(size: 14, weight: isCurrent ? .semibold : .medium))
-                        .foregroundColor(isCurrent ? T.gold : T.ink)
-                        .lineLimit(1)
-                    Text(t.album.isEmpty ? t.artist : "\(t.artist) · \(t.album)")
-                        .font(.system(size: 11.5))
+        return HStack(spacing: 2) {
+            Button {
+                player.playAll(filtered, startAt: idx, origin: "搜索：\(keyword)")
+                dismiss()
+                onPick?()
+            } label: {
+                HStack(spacing: 11) {
+                    TrackCover(track: t, size: 42, radius: 10)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t.title)
+                            .font(.system(size: 14, weight: isCurrent ? .semibold : .medium))
+                            .foregroundColor(isCurrent ? T.gold : T.ink)
+                            .lineLimit(1)
+                        Text(t.album.isEmpty ? t.artist : "\(t.artist) · \(t.album)")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(T.ink2)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Text(t.source.short)
+                        .font(.system(size: 9.5))
                         .foregroundColor(T.ink2)
-                        .lineLimit(1)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(T.tagBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    Text(t.duration > 0 ? fmtTime(t.duration) : "—")
+                        .font(.system(size: 11))
+                        .foregroundColor(T.ink3)
+                        .frame(width: 34, alignment: .trailing)
                 }
-                Spacer()
-                Text(t.source.short)
-                    .font(.system(size: 9.5))
-                    .foregroundColor(T.ink2)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(T.tagBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                Text(t.duration > 0 ? fmtTime(t.duration) : "—")
-                    .font(.system(size: 11))
-                    .foregroundColor(T.ink3)
-                    .frame(width: 34, alignment: .trailing)
+                .padding(.vertical, 8)
+                .padding(.leading, isCurrent ? 8 : 0)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(isCurrent ? T.highlight : Color.clear)
+                )
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 8)
-            .padding(.horizontal, isCurrent ? 8 : 0)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isCurrent ? T.highlight : Color.clear)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button(lib.isFavorite(t) ? "取消收藏" : "收藏") { lib.toggleFavorite(t) }
-            if !lib.playlists.isEmpty {
-                Menu("加入歌单") {
-                    ForEach(lib.playlists) { pl in
-                        Button(pl.name) { lib.add(t, to: pl.id) }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button(lib.isFavorite(t) ? "取消收藏" : "收藏") { lib.toggleFavorite(t) }
+                if !lib.playlists.isEmpty {
+                    Menu("加入歌单") {
+                        ForEach(lib.playlists) { pl in
+                            Button(pl.name) { lib.add(t, to: pl.id) }
+                        }
                     }
                 }
+                Button("下一首播放") { player.enqueueNext(t) }
             }
-            Button("下一首播放") { player.enqueueNext(t) }
+
+            HeartButton(track: t, compact: true)
         }
     }
 

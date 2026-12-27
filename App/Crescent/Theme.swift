@@ -279,3 +279,25 @@ final class AppTheme: ObservableObject {
         mode = AppearanceMode(rawValue: raw) ?? .system
     }
 }
+
+// MARK: - 收藏心（点一下只收藏，不播放、不跳页）
+
+struct HeartButton: View {
+    let track: Track
+    var compact: Bool = false
+    @EnvironmentObject var lib: Library
+
+    var body: some View {
+        let fav = lib.isFavorite(track)
+        Button {
+            lib.toggleFavorite(track)
+        } label: {
+            Image(systemName: fav ? "heart.fill" : "heart")
+                .font(.system(size: compact ? 15 : 17, weight: .regular))
+                .foregroundColor(fav ? T.accent : T.ink3)
+                .frame(width: compact ? 34 : 38, height: compact ? 34 : 38)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

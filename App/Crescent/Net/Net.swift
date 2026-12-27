@@ -217,15 +217,27 @@ enum KuwoAPI {
         }
     }
 
-    /// 取播放直链
+    /// 取播放直链（按音质档要码率，第一个拿不到就退下一个）
     static func playURL(rid: String) async throws -> URL {
-        let u = "https://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=MUSIC_\(rid)"
-        let s = try await Net.text(u, referer: "https://www.kuwo.cn/")
-        let link = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard link.hasPrefix("http"), let url = URL(string: Net.secure(link)) else {
-            throw NetError.noPlayable
+        try await playURL(rid: rid, brs: QualityMode.current.kuwoBrs).0
+    }
+
+    /// 返回 (直链, 码率标签)，标签显示成 "320k" 这种
+    static func playURL(rid: String, brs: [String]) async throws -> (URL, String) {
+        var lastError: Error = NetError.noPlayable
+        for br in brs {
+            let u = "https://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&br=\(br)&response=url&rid=MUSIC_\(rid)"
+            do {
+                let s = try await Net.text(u, referer: "https://www.kuwo.cn/")
+                let link = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                if link.hasPrefix("http"), let url = URL(string: Net.secure(link)) {
+                    return (url, br.replacingOccurrences(of: "kmp3", with: "k"))
+                }
+            } catch {
+                lastError = error
+            }
         }
-        return url
+        throw lastError
     }
 }
 
@@ -270,7 +282,25 @@ enum NetEaseAPI {
 
     /// 取播放直链（免登录）。只回整首：返回里带 freeTrialInfo 说明只给几十秒试听，直接判为不可用
     static func playURL(songID: String) async throws -> URL {
-        let u = "https://music.163.com/api/song/enhance/player/url?ids=[\(songID)]&br=128000"
+        try await playURL(songID: songID, brs: QualityMode.current.neteaseBrs).0
+    }
+
+    /// 按码率档位要直链，返回 (直链, 标签)。拿不到 320 会自动往下降，不会死等
+    static func playURL(songID: String, brs: [Int]) async throws -> (URL, String) {
+        var lastError: Error = NetError.noPlayable
+        for br in brs {
+            do {
+                let r = try await rawURL(songID: songID, br: br)
+                return (r, "\(br / 1000)k")
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
+    private static func rawURL(songID: String, br: Int) async throws -> URL {
+        let u = "https://music.163.com/api/song/enhance/player/url?ids=[\(songID)]&br=\(br)"
         let root = try await Net.object(u, referer: "https://music.163.com/")
         guard let data = root["data"] as? [[String: Any]],
               let first = data.first else {

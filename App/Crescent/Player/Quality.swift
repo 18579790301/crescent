@@ -48,17 +48,39 @@ enum QualityMode: String, CaseIterable, Identifiable {
         }
     }
 
+    /// 网易云接口按顺序要的码率（第一个不行就退下一个）
+    var neteaseBrs: [Int] {
+        switch self {
+        case .high:     return [320000, 192000, 128000]
+        case .standard: return [192000, 128000]
+        case .saver:    return [128000]
+        }
+    }
+
+    /// 酷我 anti 接口的 br 参数
+    var kuwoBrs: [String] {
+        switch self {
+        case .high:     return ["320kmp3", "192kmp3", "128kmp3"]
+        case .standard: return ["192kmp3", "128kmp3"]
+        case .saver:    return ["128kmp3"]
+        }
+    }
+
+    /// 补高清时固定要最高
+    static var hdNeteaseBrs: [Int] { [320000, 192000] }
+    static var hdKuwoBrs: [String] { ["320kmp3", "192kmp3"] }
+
     /// 主源优先窗口（秒）：高音质愿意多等一会儿好音源
     var premierWindow: Double {
         switch self {
-        case .high:     return 1.4
+        case .high:     return 2.2
         case .standard: return 0.8
         case .saver:    return 0.4
         }
     }
 
     static var current: QualityMode {
-        QualityMode(rawValue: UserDefaults.standard.string(forKey: "qualityMode") ?? "") ?? .standard
+        QualityMode(rawValue: UserDefaults.standard.string(forKey: "qualityMode") ?? "") ?? .high
     }
 
     static func set(_ m: QualityMode) {

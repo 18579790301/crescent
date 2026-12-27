@@ -43,7 +43,7 @@ struct DiscoverView: View {
                 if channelTracks.isEmpty { await loadChannel() }
             }
             .sheet(isPresented: $showSearch) {
-                SearchView()
+                SearchView(onPick: { selectedTab = 0 })
                     .environmentObject(player)
                     .environmentObject(lib)
             }
@@ -154,30 +154,32 @@ struct DiscoverView: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(channelTracks.prefix(8).enumerated()), id: \.element.uid) { idx, t in
-                        Button {
-                            player.playAll(channelTracks, startAt: idx, origin: "\(channel.title) · 频道")
-                        } label: {
-                            HStack(spacing: 11) {
-                                TrackCover(track: t, size: 42, radius: 10)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(t.title)
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundColor(T.ink)
-                                        .lineLimit(1)
-                                    Text("\(t.artist) · \(t.source.label)")
-                                        .font(.system(size: 11.5))
-                                        .foregroundColor(T.ink2)
-                                        .lineLimit(1)
+                        HStack(spacing: 2) {
+                            Button {
+                                player.playAll(channelTracks, startAt: idx, origin: "\(channel.title) · 频道")
+                                selectedTab = 0
+                            } label: {
+                                HStack(spacing: 11) {
+                                    TrackCover(track: t, size: 42, radius: 10)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(t.title)
+                                            .font(.system(size: 14, weight: .medium))
+                                            .foregroundColor(T.ink)
+                                            .lineLimit(1)
+                                        Text("\(t.artist) · \(t.source.label)")
+                                            .font(.system(size: 11.5))
+                                            .foregroundColor(T.ink2)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 4)
                                 }
-                                Spacer()
-                                Image(systemName: "play.circle")
-                                    .font(.system(size: 17))
-                                    .foregroundColor(T.ink3)
+                                .padding(.vertical, 8)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.vertical, 8)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+
+                            HeartButton(track: t)
                         }
-                        .buttonStyle(.plain)
                         if idx < min(channelTracks.count, 8) - 1 {
                             HLine().padding(.leading, 53)
                         }
@@ -186,6 +188,7 @@ struct DiscoverView: View {
 
                 Button {
                     player.playAll(channelTracks, startAt: 0, origin: "\(channel.title) · 频道")
+                    selectedTab = 0
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "play.fill").font(.system(size: 11, weight: .bold))
@@ -248,6 +251,7 @@ struct DiscoverView: View {
                         ForEach(reco) { t in
                             Button {
                                 player.playAll(reco, startAt: reco.firstIndex(of: t) ?? 0, origin: "今日推荐")
+                                selectedTab = 0
                             } label: {
                                 VStack(alignment: .leading, spacing: 7) {
                                     TrackCover(track: t, size: 118, radius: 14)

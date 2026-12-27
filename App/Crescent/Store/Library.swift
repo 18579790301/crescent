@@ -17,6 +17,8 @@ final class Library: ObservableObject {
     }
     @Published var toast: String? = nil
 
+    private var refreshTask: Task<Void, Never>?
+
     private struct Snapshot: Codable {
         var playlists: [Playlist] = []
         var favorites: [Track] = []
@@ -39,7 +41,20 @@ final class Library: ObservableObject {
             ]
             save()
         }
+        syncRetained()
+        DownloadCenter.shared.start()
+        DownloadCenter.shared.syncFavorites(favorites)
         Task { await refreshCacheSize() }
+    }
+
+    /// 缓存数字变了就刷一下（下载、播放落盘都会调）
+    func scheduleCacheRefresh() {
+        refreshTask?.cancel()
+        refreshTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            await refreshCacheSize()
+        }
     }
 
     // MARK: - 持久化
@@ -75,12 +90,25 @@ final class Library: ObservableObject {
         if let i = favorites.firstIndex(where: { $0.uid == t.uid }) {
             favorites.remove(at: i)
             toast = "已取消收藏"
+            DownloadCenter.shared.cancelHD(t)
         } else {
             favorites.insert(t, at: 0)
-            toast = "已收藏"
+            toast = "已收藏，正在补高清"
+            // 点收藏就算排上队，用户不用再点第二次
+            DownloadCenter.shared.enqueueHD(t)
         }
         save()
+        syncRetained()
     }
+
+    /// 收藏那几首的音频文件标成"保留"，缓存满了也不淘汰
+    private func syncRetained() {
+        let keys = favorites.map { AudioCache.songKey($0) }
+        Task { await AudioCache.shared.setRetained(keys) }
+    }
+
+    /// 收藏补高清的排队/完成状态
+    func isHDPending(_ t: Track) -> Bool { DownloadCenter.shared.isPending(t) }
 
     // MARK: - 歌单
 

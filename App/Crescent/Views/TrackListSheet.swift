@@ -46,6 +46,7 @@ struct TrackListSheet: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.uid) { idx, t in
+                            HStack(spacing: 2) {
                             Button {
                                 player.playAll(list, startAt: idx, origin: origin)
                                 dismiss()
@@ -66,16 +67,17 @@ struct TrackListSheet: View {
                                             .foregroundColor(T.ink2)
                                             .lineLimit(1)
                                     }
-                                    Spacer()
-                                    Image(systemName: "play.circle")
-                                        .font(.system(size: 17))
-                                        .foregroundColor(T.ink3)
+                                    Spacer(minLength: 4)
                                 }
-                                .padding(.horizontal, 16)
+                                .padding(.leading, 16)
                                 .padding(.vertical, 7)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+
+                            HeartButton(track: t, compact: true)
+                                .padding(.trailing, 10)
+                            }
                             if idx < list.count - 1 { HLine().padding(.leading, 75) }
                         }
                     }

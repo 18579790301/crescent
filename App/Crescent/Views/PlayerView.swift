@@ -106,8 +106,12 @@ struct PlayerView: View {
 
     private var head: some View {
         HStack {
-            Text("")
-                .frame(width: 34, height: 34)
+            if let cur = player.current {
+                HeartButton(track: cur, compact: true)
+            } else {
+                Text("")
+                    .frame(width: 34, height: 34)
+            }
             Spacer()
             Text("正在播放")
                 .font(.system(size: 11.5, weight: .medium))

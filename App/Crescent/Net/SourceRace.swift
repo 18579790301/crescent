@@ -47,7 +47,7 @@ enum SourceRace {
 
     // MARK: 单源取流
 
-    static func pick(from s: Source, track t: Track) async -> SourcePick? {
+    static func pick(from s: Source, track t: Track, hd: Bool = false) async -> SourcePick? {
         switch s {
         case .qq:
             guard AggAPI.usable else { return nil }
@@ -69,16 +69,18 @@ enum SourceRace {
             return nil
 
         case .netease:
-            if t.source == .netease, let u = try? await NetEaseAPI.playURL(songID: t.rawID) {
-                return SourcePick(key: .netease, label: "网易云", quality: "整首",
-                                  url: u, ext: "mp3", referer: nil)
+            let nbrs = hd ? QualityMode.hdNeteaseBrs : QualityMode.current.neteaseBrs
+            if t.source == .netease,
+               let r = try? await NetEaseAPI.playURL(songID: t.rawID, brs: nbrs) {
+                return SourcePick(key: .netease, label: "网易云", quality: r.1,
+                                  url: r.0, ext: "mp3", referer: nil)
             }
             for q in queries(t) {
                 guard let list = try? await NetEaseAPI.search(q, limit: 10), !list.isEmpty else { continue }
                 for cand in Resolver.rankedPublic(list, like: t) {
-                    if let u = try? await NetEaseAPI.playURL(songID: cand.rawID) {
-                        return SourcePick(key: .netease, label: "网易云", quality: "整首",
-                                          url: u, ext: "mp3", referer: nil)
+                    if let r = try? await NetEaseAPI.playURL(songID: cand.rawID, brs: nbrs) {
+                        return SourcePick(key: .netease, label: "网易云", quality: r.1,
+                                          url: r.0, ext: "mp3", referer: nil)
                     }
                 }
                 break
@@ -97,15 +99,17 @@ enum SourceRace {
             return nil
 
         case .kuwo:
-            if t.source == .kuwo, let u = try? await KuwoAPI.playURL(rid: t.rawID) {
-                return SourcePick(key: .kuwo, label: "酷我", quality: "", url: u, ext: "mp3", referer: nil)
+            let kbrs = hd ? QualityMode.hdKuwoBrs : QualityMode.current.kuwoBrs
+            if t.source == .kuwo, let r = try? await KuwoAPI.playURL(rid: t.rawID, brs: kbrs) {
+                return SourcePick(key: .kuwo, label: "酷我", quality: r.1,
+                                  url: r.0, ext: "mp3", referer: nil)
             }
             for q in queries(t) {
                 guard let list = try? await KuwoAPI.search(q, limit: 8) else { continue }
                 for cand in Resolver.rankedPublic(list, like: t) where !cand.rawID.isEmpty {
-                    if let u = try? await KuwoAPI.playURL(rid: cand.rawID) {
-                        return SourcePick(key: .kuwo, label: "酷我", quality: "",
-                                          url: u, ext: "mp3", referer: nil)
+                    if let r = try? await KuwoAPI.playURL(rid: cand.rawID, brs: kbrs) {
+                        return SourcePick(key: .kuwo, label: "酷我", quality: r.1,
+                                          url: r.0, ext: "mp3", referer: nil)
                     }
                 }
                 break
@@ -129,7 +133,8 @@ enum SourceRace {
             let plat = (s == .apple) ? "applemusic" : "youtubemusic"
             let name = (s == .apple) ? "Apple Music" : "YouTube"
             if t.source == s,
-               let r = await AggAPI.playURL(platform: plat, id: t.rawID, query: t.title) {
+               let r = await AggAPI.playURL(platform: plat, id: t.rawID, query: t.title,
+                                             quality: "high") {
                 return SourcePick(key: s, label: name, quality: "整首",
                                   url: r.url, ext: r.ext, referer: nil)
             }
@@ -150,7 +155,7 @@ enum SourceRace {
 
     private enum Outcome {
         case pick(SourcePick)
-        case tick
+        case tick(Source?)   // 谁跑完了没结果；nil 表示总超时的那个闹钟
     }
 
     /// 所有源并发抢跑，按"谁先到"往 feed 里塞。
@@ -195,31 +200,50 @@ enum SourceRace {
                 buffered = []
             }
 
+            let highOnly = (QualityMode.current == .high) && only == nil
+            let premierSet = Set(premier)
+            var premierPending = list.filter { premierSet.contains($0) }.count
+            var gotPremier = false
+
             await withTaskGroup(of: Outcome.self) { group in
                 for s in list {
                     group.addTask {
                         if let p = await pick(from: s, track: t) { return .pick(p) }
-                        return .tick
+                        return .tick(s)
                     }
                 }
                 group.addTask {
                     try? await Task.sleep(nanoseconds: UInt64(overall * 1_000_000_000))
-                    return .tick
+                    return .tick(nil)
                 }
 
                 outer: for await o in group {
                     let elapsed = Date().timeIntervalSince(t0)
                     switch o {
-                    case .tick:
+                    case .tick(let s):
+                        if let s = s, premierSet.contains(s) {
+                            premierPending = max(premierPending - 1, 0)
+                            // 高音质档：主源全挂了才允许低码率顶上
+                            if highOnly && premierPending == 0 && !gotPremier { flush() }
+                        }
                         if elapsed >= overall { flush(); break outer }
                     case .pick(let p):
                         await SourceHealth.shared.ok(p.key)
-                        if premier.contains(p.key) || elapsed < window {
+                        let isPremier = premierSet.contains(p.key)
+                        if isPremier {
+                            gotPremier = true
                             flush()
                             feed.emit(p)
-                        } else {
+                        } else if highOnly {
+                            // 高音质：低码率先扣着，不许抢先出声
+                            buffered.append(p)
+                            if premierPending == 0 { flush() }
+                        } else if elapsed < window {
                             buffered.append(p)
                             if elapsed >= window { flush() }
+                        } else {
+                            flush()
+                            feed.emit(p)
                         }
                     }
                 }
@@ -227,6 +251,15 @@ enum SourceRace {
             flush()
             feed.close()
         }
+    }
+
+    /// 收藏补高清：只要最高码率那几路（QQ 320k / 网易云 320k / 酷我 320k），最后才退 B 站
+    static func hdPick(_ t: Track) async -> SourcePick? {
+        for s in [Source.qq, .netease, .kuwo] {
+            if let p = await pick(from: s, track: t, hd: true) { return p }
+        }
+        if let p = await pick(from: .bilibili, track: t) { return p }
+        return nil
     }
 
     /// 预取下一首：只抢主源，拿到就存着，切歌时直接用

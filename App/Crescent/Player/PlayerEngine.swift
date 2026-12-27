@@ -216,7 +216,9 @@ final class PlayerEngine: ObservableObject {
         progress = safe
         playedIDs = [t.uid]
         isLoading = true
-        reconnect(t, avoid: [], quiet: true)
+        startAt = safe
+        loadToken += 1
+        beginLoad(t, token: loadToken)
     }
 
     private func configureAudioSession() {
@@ -421,6 +423,51 @@ final class PlayerEngine: ObservableObject {
 
     // MARK: - 切歌
 
+    /// 起播顺序：本地缓存 → 已预取好的直链 → 现搜
+    private func beginLoad(_ target: Track, token: Int) {
+        Task { @MainActor in
+            // 1) 本地缓存：断网也能响、基本是秒起
+            if let local = await AudioCache.shared.local(for: AudioCache.songKey(target)) {
+                guard token == self.loadToken else { return }
+                self.playLocal(local, track: target, token: token)
+                return
+            }
+            guard token == self.loadToken else { return }
+
+            // 2) 预取命中
+            if let pre = self.prefetched, pre.uid == target.uid {
+                self.prefetched = nil
+                self.consumeOne(pre.pick, track: target, token: token)
+                return
+            }
+
+            // 3) 现搜
+            let f = SourceFeed()
+            self.feed?.close()
+            self.feed = f
+            SourceRace.start(f, track: target)
+            self.consume(f, track: target, token: token)
+        }
+    }
+
+    /// 直接放本地文件
+    private func playLocal(_ url: URL, track: Track, token: Int) {
+        let item = AVPlayerItem(url: url)
+        Task { @MainActor in
+            let loaded = try? await item.asset.load(.duration)
+            guard token == self.loadToken else { return }
+            let secs = loaded?.seconds ?? 0
+            let label = await AudioCache.shared.label(for: AudioCache.songKey(track)) ?? "已存本地"
+            let pick = SourcePick(key: track.source, label: label, quality: "",
+                                  url: url, ext: url.pathExtension, referer: nil)
+            if secs.isFinite, secs > 1 {
+                self.commit(item: item, seconds: secs, pick: pick, track: track)
+            } else {
+                self.exhausted(track: track, token: token)
+            }
+        }
+    }
+
     /// 切到队列里的第 i 首：旧歌继续响，新的准备好了才换过去
     private func go(to newIndex: Int, userTriggered: Bool) {
         guard newIndex >= 0, newIndex < queue.count else { return }
@@ -447,18 +494,7 @@ final class PlayerEngine: ObservableObject {
         }
         errorText = nil
 
-        // 预取命中：直接起播，不用再搜
-        if let pre = prefetched, pre.uid == target.uid {
-            prefetched = nil
-            consumeOne(pre.pick, track: target, token: token)
-            return
-        }
-
-        let f = SourceFeed()
-        feed?.close()
-        feed = f
-        SourceRace.start(f, track: target)
-        consume(f, track: target, token: token)
+        beginLoad(target, token: token)
     }
 
     /// 重连：不换歌，只换源，保留进度
@@ -606,6 +642,7 @@ final class PlayerEngine: ObservableObject {
         saveSession()
 
         showNotice("正在播放 · \(pick.display)")
+        DownloadCenter.shared.cachePlayback(track, pick: pick)
         prefetchNext()
     }
 
@@ -626,6 +663,9 @@ final class PlayerEngine: ObservableObject {
         guard target.uid != cur.uid else { return }
         if let pre = prefetched, pre.uid == target.uid { return }
 
+        // 下一首整首落盘：切歌的时候就能本地秒切
+        DownloadCenter.shared.prefetch(target)
+
         Task.detached(priority: .utility) { [weak self] in
             guard let pick = await SourceRace.prefetch(target) else { return }
             await MainActor.run { self?.prefetched = (target.uid, pick) }
@@ -639,8 +679,26 @@ final class PlayerEngine: ObservableObject {
         isLoading = false
         switching = false
         switchingTitle = ""
-        errorText = "这首的各路音源都没给整首"
-        autoSkip()
+
+        // 断网兜底：队列里找一首已经存到本地的先顶上，别让界面空转
+        Task { @MainActor in
+            guard token == self.loadToken else { return }
+            if self.queue.count > 1 {
+                for off in 1...self.queue.count {
+                    let i = (self.index + off) % self.queue.count
+                    let cand = self.queue[i]
+                    if cand.uid == track.uid { continue }
+                    if await AudioCache.shared.local(for: AudioCache.songKey(cand)) != nil {
+                        guard token == self.loadToken else { return }
+                        self.showNotice("没连上，先放已存好的《\(cand.title)》")
+                        self.go(to: i, userTriggered: false)
+                        return
+                    }
+                }
+            }
+            self.errorText = "这首没存过，联网才能放"
+            self.autoSkip()
+        }
     }
 
     private func autoSkip() {

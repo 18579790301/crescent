@@ -11,6 +11,10 @@ struct MeView: View {
     @State private var showAppearance = false
     @State private var showQuality = false
     @State private var quality = QualityMode.current
+    @State private var showHDMode = false
+    @State private var hdMode = HDMode.current
+
+    @ObservedObject private var dl = DownloadCenter.shared
 
     @ObservedObject private var theme = AppTheme.shared
 
@@ -19,6 +23,16 @@ struct MeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 profile
                 stats
+                if !dl.pending.isEmpty {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 11))
+                        Text("有 \(dl.pending.count) 首收藏在等高清，\(HDMode.current == .wifiOnly ? "连上 Wi-Fi 自动补" : "正在后台下")")
+                            .font(.system(size: 11))
+                    }
+                    .foregroundColor(T.ink2)
+                    .padding(.top, 8)
+                }
                 clearCard
                 settingsCard
                 about
@@ -38,6 +52,7 @@ struct MeView: View {
                 clearing = true
                 Task {
                     await lib.clearCache()
+                    DownloadCenter.shared.resetAfterClear(lib.favorites)
                     clearing = false
                 }
             }
@@ -55,6 +70,17 @@ struct MeView: View {
                     QualityMode.set(m)
                     quality = m
                     lib.toast = "音质已切到「\(m.label)」，下一首开始按新的顺序找音源"
+                }
+            }
+            Button("取消", role: .cancel) {}
+        }
+        .confirmationDialog("收藏后什么时候下高清", isPresented: $showHDMode, titleVisibility: .visible) {
+            ForEach(HDMode.allCases) { m in
+                Button(m.label) {
+                    HDMode.set(m)
+                    hdMode = m
+                    DownloadCenter.shared.syncFavorites(lib.favorites)
+                    lib.toast = m == .immediate ? "收藏后会立刻下高清" : "收藏后连上 Wi-Fi 自动补高清"
                 }
             }
             Button("取消", role: .cancel) {}
@@ -237,6 +263,30 @@ struct MeView: View {
                     Text("›").foregroundColor(T.ink3)
                 }
                 .frame(height: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            HLine()
+
+            Button {
+                showHDMode = true
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("收藏后下高清")
+                            .font(.system(size: 14))
+                            .foregroundColor(T.ink)
+                        Text(hdMode.detail)
+                            .font(.system(size: 11.5))
+                            .foregroundColor(T.ink2)
+                    }
+                    Spacer()
+                    Text(hdMode.label)
+                        .font(.system(size: 13))
+                        .foregroundColor(T.ink2)
+                    Text("›").foregroundColor(T.ink3)
+                }
+                .frame(height: 62)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
