@@ -167,7 +167,9 @@ struct ClassicalView: View {
 
     private var todaySection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "今晚的曲单", action: resolving ? "准备中…" : "播放全部") {
+            SectionHeader(title: "今晚的曲单",
+                          action: resolving ? "准备中…" : "播放全部",
+                          actionDisabled: resolving) {
                 guard !resolving else { return }
                 playWorks(todayList)
             }
@@ -209,6 +211,7 @@ struct ClassicalView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .disabled(resolving)
                     .padding(.trailing, 13)
                     .padding(.bottom, 12)
                 }
@@ -222,6 +225,7 @@ struct ClassicalView: View {
                             workRow(w)
                         }
                         .buttonStyle(.plain)
+                        .disabled(resolving)
                         if idx < 4 { HLine().padding(.leading, 44) }
                     }
                 }
@@ -351,6 +355,7 @@ struct ComposerWorksView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(resolving)
                     if idx < works.count - 1 { HLine().padding(.leading, 50) }
                 }
             }

@@ -89,6 +89,9 @@ final class Library: ObservableObject {
     func toggleFavorite(_ t: Track) {
         if let i = favorites.firstIndex(where: { $0.uid == t.uid }) {
             favorites.remove(at: i)
+            for playlist in playlists.indices where playlists[playlist].name == "我喜欢的音乐" {
+                playlists[playlist].tracks.removeAll { $0.uid == t.uid }
+            }
             toast = "已取消收藏"
             DownloadCenter.shared.cancelHD(t)
         } else {
@@ -112,33 +115,66 @@ final class Library: ObservableObject {
 
     // MARK: - 歌单
 
-    func createPlaylist(name: String) {
+    @discardableResult
+    func createPlaylist(name: String) -> Bool {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !n.isEmpty else { return }
+        guard !n.isEmpty else { return false }
+        guard !playlists.contains(where: { $0.name.localizedCaseInsensitiveCompare(n) == .orderedSame }) else {
+            toast = "已经有同名歌单了"
+            return false
+        }
         playlists.append(Playlist(name: n))
         save()
         toast = "已创建「\(n)」"
+        return true
     }
 
     func deletePlaylist(_ id: String) {
+        guard let playlist = playlists.first(where: { $0.id == id }) else { return }
+        guard playlist.name != "我喜欢的音乐" else {
+            toast = "「我喜欢的音乐」是固定歌单，不能删除"
+            return
+        }
         playlists.removeAll { $0.id == id }
         save()
         toast = "歌单已删除"
     }
 
-    func add(_ track: Track, to playlistID: String) {
-        guard let i = playlists.firstIndex(where: { $0.id == playlistID }) else { return }
+    @discardableResult
+    func add(_ track: Track, to playlistID: String) -> Bool {
+        guard let i = playlists.firstIndex(where: { $0.id == playlistID }) else { return false }
+        if playlists[i].name == "我喜欢的音乐" {
+            if isFavorite(track) {
+                toast = "这首已经收藏了"
+                return false
+            } else {
+                toggleFavorite(track)
+                return true
+            }
+        }
         if playlists[i].tracks.contains(where: { $0.uid == track.uid }) {
             toast = "这首已经在「\(playlists[i].name)」里了"
-            return
+            return false
         }
         playlists[i].tracks.append(track)
         save()
         toast = "已加入「\(playlists[i].name)」"
+        return true
     }
 
     func remove(_ track: Track, from playlistID: String) {
         guard let i = playlists.firstIndex(where: { $0.id == playlistID }) else { return }
+        if playlists[i].name == "我喜欢的音乐" {
+            if favorites.contains(where: { $0.uid == track.uid }) {
+                favorites.removeAll { $0.uid == track.uid }
+                DownloadCenter.shared.cancelHD(track)
+                syncRetained()
+            }
+            playlists[i].tracks.removeAll { $0.uid == track.uid }
+            save()
+            toast = "已从我喜欢的音乐移除"
+            return
+        }
         playlists[i].tracks.removeAll { $0.uid == track.uid }
         save()
         toast = "已从歌单移除"
@@ -178,6 +214,10 @@ final class Library: ObservableObject {
     // MARK: - 全部计数
 
     var totalTracks: Int {
-        playlists.reduce(0) { $0 + $1.tracks.count }
+        var ids = Set(favorites.map(\.uid))
+        for playlist in playlists {
+            ids.formUnion(playlist.tracks.map(\.uid))
+        }
+        return ids.count
     }
 }

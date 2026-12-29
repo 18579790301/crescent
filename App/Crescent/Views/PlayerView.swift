@@ -1,16 +1,19 @@
 import SwiftUI
 
+private enum PlayerSheet: String, Identifiable, Equatable {
+    case picker, queue, lyrics, sources
+    var id: String { rawValue }
+}
+
 struct PlayerView: View {
+    var onExplore: () -> Void
     @EnvironmentObject var player: PlayerEngine
     @EnvironmentObject var lib: Library
     @Environment(\.dismiss) private var dismiss
 
     @State private var dragValue: Double = 0
     @State private var isDragging = false
-    @State private var showPicker = false
-    @State private var showQueue = false
-    @State private var showLyrics = false
-    @State private var showSources = false
+    @State private var activeSheet: PlayerSheet?
     @State private var health: [(Source, Int)] = []
     @State private var lyricLines: [LyricLine] = []
     @State private var lyricLoading = false
@@ -34,9 +37,30 @@ struct PlayerView: View {
                     mainContent(track)
                 } else {
                     Spacer()
-                    Text("还没有在播放的歌")
-                        .font(.system(size: 14))
-                        .foregroundColor(T.ink3)
+                    VStack(spacing: 12) {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 38, weight: .light))
+                            .foregroundColor(T.accent)
+                        Text("从一首歌开始")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(T.ink)
+                        Text("发现推荐、搜索歌曲，或打开你的歌单")
+                            .font(.system(size: 12.5))
+                            .foregroundColor(T.ink2)
+                            .multilineTextAlignment(.center)
+                        Button(action: onExplore) {
+                            Label("去发现找歌", systemImage: "sparkle.magnifyingglass")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(T.card)
+                                .padding(.horizontal, 18)
+                                .frame(height: 42)
+                                .background(T.accent)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 4)
+                    }
+                    .padding(.horizontal, 28)
                     Spacer()
                 }
             }
@@ -50,7 +74,7 @@ struct PlayerView: View {
         }
         .clipped()
         .overlay(alignment: .top) {
-            if let n = player.notice {
+            if let n = player.errorText ?? player.notice {
                 Text(n)
                     .font(.system(size: 11.5))
                     .foregroundColor(T.ink)
@@ -61,14 +85,18 @@ struct PlayerView: View {
                     .transition(.opacity)
             }
         }
-        .sheet(isPresented: $showPicker) { pickerSheet }
-        .sheet(isPresented: $showQueue) { queueSheet }
-        .sheet(isPresented: $showLyrics) { lyricsSheet }
-        .sheet(isPresented: $showSources) { sourceSheet }
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .picker: pickerSheet
+            case .queue: queueSheet
+            case .lyrics: lyricsSheet
+            case .sources: sourceSheet
+            }
+        }
         .onChange(of: player.current?.uid) { _ in
             lyricLines = []
             lyricTried = false
-            if showLyrics { loadLyrics() }
+            if activeSheet == .lyrics { loadLyrics() }
         }
     }
 
@@ -118,17 +146,22 @@ struct PlayerView: View {
                 .tracking(1.6)
                 .foregroundColor(T.ink2)
             Spacer()
-            Menu {
-                Button(player.shuffle ? "关闭随机播放" : "开启随机播放") {
-                    player.setShuffle(!player.shuffle)
+            if player.current != nil {
+                Menu {
+                    Button(player.shuffle ? "关闭随机播放" : "开启随机播放") {
+                        player.setShuffle(!player.shuffle)
+                    }
+                    Button("切换到\(nextModeLabel)") { player.cycleMode() }
+                    Button("重新连接音源") { player.reload() }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(T.ink)
+                        .frame(width: 34, height: 34)
                 }
-                Button("切换到\(nextModeLabel)") { player.cycleMode() }
-                Button("重新连接音源") { player.reload() }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(T.ink)
-                    .frame(width: 34, height: 34)
+                .accessibilityLabel("播放设置")
+            } else {
+                Color.clear.frame(width: 34, height: 34)
             }
         }
         .padding(.horizontal, 14)
@@ -186,9 +219,11 @@ struct PlayerView: View {
                     Image(systemName: lib.isFavorite(track) ? "heart.fill" : "heart")
                         .font(.system(size: 21))
                         .foregroundColor(lib.isFavorite(track) ? T.goldSoft : T.ink3)
+                        .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
+                .accessibilityLabel(lib.isFavorite(track) ? "取消收藏：\(track.title)" : "收藏：\(track.title)")
             }
             .padding(.horizontal, 26)
             .padding(.top, 22)
@@ -277,8 +312,12 @@ struct PlayerView: View {
                         .fill(player.shuffle ? T.goldSoft : .clear)
                         .frame(width: 4, height: 4)
                 }
+                .frame(width: 32, height: 44)
             }
             .buttonStyle(.plain)
+            .disabled(player.isLoading)
+            .accessibilityLabel(player.shuffle ? "关闭随机播放" : "开启随机播放")
+            .accessibilityHint("切换播放队列顺序")
 
             Spacer(minLength: 4)
 
@@ -287,8 +326,11 @@ struct PlayerView: View {
                 Image(systemName: "gobackward.15")
                     .font(.system(size: 21, weight: .regular))
                     .foregroundColor(T.ink2)
+                    .frame(width: 32, height: 44)
             }
             .buttonStyle(.plain)
+            .disabled(player.isLoading)
+            .accessibilityLabel("快退 15 秒")
 
             Spacer(minLength: 4)
 
@@ -297,8 +339,10 @@ struct PlayerView: View {
                 Image(systemName: "backward.end.fill")
                     .font(.system(size: 23))
                     .foregroundColor(T.ink)
+                    .frame(width: 32, height: 44)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("上一首")
 
             Spacer(minLength: 4)
 
@@ -317,6 +361,8 @@ struct PlayerView: View {
                 }
             }
             .buttonStyle(.plain)
+            .disabled(player.isLoading)
+            .accessibilityLabel(player.isLoading ? "歌曲加载中" : (player.isPlaying ? "暂停" : "播放"))
 
             Spacer(minLength: 4)
 
@@ -325,8 +371,10 @@ struct PlayerView: View {
                 Image(systemName: "forward.end.fill")
                     .font(.system(size: 23))
                     .foregroundColor(T.ink)
+                    .frame(width: 32, height: 44)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("下一首")
 
             Spacer(minLength: 4)
 
@@ -335,8 +383,10 @@ struct PlayerView: View {
                 Image(systemName: "goforward.15")
                     .font(.system(size: 21, weight: .regular))
                     .foregroundColor(T.ink2)
+                    .frame(width: 32, height: 44)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("快进 15 秒")
 
             Spacer(minLength: 4)
 
@@ -349,8 +399,11 @@ struct PlayerView: View {
                         .fill(player.mode == .order ? .clear : T.goldSoft)
                         .frame(width: 4, height: 4)
                 }
+                .frame(width: 32, height: 44)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("播放模式：\(currentModeLabel)")
+            .accessibilityHint("切换播放模式")
         }
         .padding(.horizontal, 18)
         .padding(.top, 22)
@@ -364,14 +417,22 @@ struct PlayerView: View {
         }
     }
 
+    private var currentModeLabel: String {
+        switch player.mode {
+        case .order: return "顺序播放"
+        case .loop: return "列表循环"
+        case .single: return "单曲循环"
+        }
+    }
+
     // MARK: - 底部四项
 
     private func bottomBar(_ track: Track) -> some View {
         HStack {
-            barItem("plus.circle", "加入歌单") { showPicker = true }
-            barItem("arrow.triangle.2.circlepath", "换源") { showSources = true }
-            barItem("list.bullet", "播放队列") { showQueue = true }
-            barItem("text.quote", "歌词") { showLyrics = true }
+            barItem("plus.circle", "加入歌单") { activeSheet = .picker }
+            barItem("arrow.triangle.2.circlepath", "换源") { activeSheet = .sources }
+            barItem("list.bullet", "播放队列") { activeSheet = .queue }
+            barItem("text.quote", "歌词") { activeSheet = .lyrics }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
@@ -397,13 +458,14 @@ struct PlayerView: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(Source.allCases) { s in
+                    ForEach(Source.allCases.filter { $0 != .kugou }) { s in
                         Button {
                             player.switchSource(to: s)
-                            showSources = false
+                            activeSheet = nil
                         } label: {
                             sourceRow(s)
                         }
+                        .disabled((health.first(where: { $0.0 == s })?.1 ?? 0) > 0)
                     }
                 } header: {
                     Text("点一家就用它。打勾的是现在正出声的那一路")
@@ -411,11 +473,11 @@ struct PlayerView: View {
                 Section {
                     Button("自动挑最快的一路") {
                         player.switchSource(to: nil)
-                        showSources = false
+                        activeSheet = nil
                     }
                     Button("重新搜索这首") {
                         player.reload()
-                        showSources = false
+                        activeSheet = nil
                     }
                 }
             }
@@ -423,7 +485,7 @@ struct PlayerView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { showSources = false }
+                    Button("关闭") { activeSheet = nil }
                 }
             }
             .task { health = await player.sourceHealth() }
@@ -449,10 +511,6 @@ struct PlayerView: View {
                 Text("冷却中 \(cooling / 60 + 1) 分")
                     .font(.system(size: 11))
                     .foregroundColor(.orange)
-            } else if s == .kugou {
-                Text("仅搜索")
-                    .font(.system(size: 11))
-                    .foregroundColor(T.ink3)
             }
             if isCurrent {
                 Image(systemName: "checkmark.circle.fill")
@@ -482,14 +540,14 @@ struct PlayerView: View {
                 ForEach(lib.playlists) { pl in
                     Button {
                         if let t = player.current { lib.add(t, to: pl.id) }
-                        showPicker = false
+                        activeSheet = nil
                     } label: {
                         HStack {
                             Text(pl.name)
                                 .font(.system(size: 15, weight: .medium))
                                 .foregroundColor(T.ink)
                             Spacer()
-                            Text("\(pl.tracks.count) 首")
+                            Text("\(pl.name == "我喜欢的音乐" ? Set((lib.favorites + pl.tracks).map(\.uid)).count : pl.tracks.count) 首")
                                 .font(.system(size: 12.5))
                                 .foregroundColor(T.ink2)
                         }
@@ -500,7 +558,7 @@ struct PlayerView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { showPicker = false }
+                    Button("关闭") { activeSheet = nil }
                 }
             }
         }
@@ -546,7 +604,7 @@ struct PlayerView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { showQueue = false }
+                    Button("关闭") { activeSheet = nil }
                 }
             }
         }

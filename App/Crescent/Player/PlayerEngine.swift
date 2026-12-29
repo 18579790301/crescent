@@ -37,6 +37,9 @@ final class PlayerEngine: ObservableObject {
     private var loadToken = 0
     private var feed: SourceFeed?
     private var playedIDs: Set<String> = []
+    /// Queue order before shuffle, so turning shuffle off restores the user's list.
+    private var naturalQueue: [Track] = []
+    private var shouldPlayAfterSwitch: Bool?
     private var failStreak = 0
     private var pendingIndex: Int = -1
     private var startAt: Double = 0
@@ -166,6 +169,7 @@ final class PlayerEngine: ObservableObject {
         var shuffle: Bool
         var mode: String
         var origin: String
+        var naturalQueue: [Track]? = nil
     }
 
     /// 启动即播放（「我的」里可以关）
@@ -184,9 +188,12 @@ final class PlayerEngine: ObservableObject {
 
     /// 切歌、暂停、拖动、播完都存一次
     func saveSession() {
-        guard current != nil else { return }
+        guard let current,
+              queue.indices.contains(index),
+              queue[index].uid == current.uid else { return }
         let s = Session(queue: queue, index: index, progress: progress,
-                        shuffle: shuffle, mode: mode.rawValue, origin: playOrigin)
+                        shuffle: shuffle, mode: mode.rawValue, origin: playOrigin,
+                        naturalQueue: naturalQueue)
         if let data = try? JSONEncoder().encode(s) {
             try? data.write(to: Self.sessionURL, options: .atomic)
         }
@@ -204,6 +211,7 @@ final class PlayerEngine: ObservableObject {
               !s.queue.isEmpty else { return }
 
         queue = s.queue
+        naturalQueue = s.naturalQueue ?? s.queue
         index = min(max(s.index, 0), s.queue.count - 1)
         shuffle = s.shuffle
         mode = PlayMode(rawValue: s.mode) ?? .loop
@@ -236,6 +244,8 @@ final class PlayerEngine: ObservableObject {
     func play(track: Track, in tracks: [Track]? = nil, origin: String = "") {
         var list = tracks ?? [track]
         if list.isEmpty { list = [track] }
+        if !list.contains(where: { $0.uid == track.uid }) { list.append(track) }
+        naturalQueue = list
         queue = list
         playOrigin = origin
 
@@ -243,27 +253,36 @@ final class PlayerEngine: ObservableObject {
             var rest = list.filter { $0.uid != track.uid }
             rest.shuffle()
             queue = [track] + rest
-            index = 0
+        }
+        if let current, let currentIndex = queue.firstIndex(where: { $0.uid == current.uid }) {
+            index = currentIndex
         } else {
-            index = list.firstIndex(where: { $0.uid == track.uid }) ?? 0
+            index = queue.firstIndex(where: { $0.uid == track.uid }) ?? 0
         }
         playedIDs = [track.uid]
         prefetched = nil
-        go(to: index, userTriggered: true)
+        let targetIndex = queue.firstIndex(where: { $0.uid == track.uid }) ?? 0
+        go(to: targetIndex, userTriggered: true)
     }
 
     func playAll(_ tracks: [Track], startAt: Int = 0, origin: String = "") {
         guard !tracks.isEmpty else { return }
         playOrigin = origin
+        naturalQueue = tracks
         var list = tracks
         if shuffle { list.shuffle() }
         queue = list
 
         let target = tracks[min(startAt, tracks.count - 1)]
-        index = list.firstIndex(where: { $0.uid == target.uid }) ?? 0
+        if let current, let currentIndex = list.firstIndex(where: { $0.uid == current.uid }) {
+            index = currentIndex
+        } else {
+            index = list.firstIndex(where: { $0.uid == target.uid }) ?? 0
+        }
         playedIDs = [target.uid]
         prefetched = nil
-        go(to: index, userTriggered: true)
+        let targetIndex = list.firstIndex(where: { $0.uid == target.uid }) ?? 0
+        go(to: targetIndex, userTriggered: true)
     }
 
     /// 重连当前这首（保留进度）
@@ -287,6 +306,7 @@ final class PlayerEngine: ObservableObject {
             isPlaying = true
             interrupted = false
         }
+        if pendingIndex >= 0 || switching { shouldPlayAfterSwitch = isPlaying }
         updateNowPlaying()
         saveSession()
     }
@@ -301,7 +321,8 @@ final class PlayerEngine: ObservableObject {
             return
         }
 
-        var nextIndex = index + 1
+        let baseIndex = pendingIndex >= 0 ? pendingIndex : index
+        var nextIndex = baseIndex + 1
 
         if shuffle {
             let remaining = queue.enumerated().filter { !playedIDs.contains($0.element.uid) }.map { $0.offset }
@@ -311,11 +332,13 @@ final class PlayerEngine: ObservableObject {
                 playedIDs.removeAll()
                 nextIndex = Int.random(in: 0..<queue.count)
             } else {
+                showNotice("已到播放列表末尾")
                 stopAtEnd()
                 return
             }
         } else if nextIndex >= queue.count {
             if mode == .order {
+                showNotice("已到播放列表末尾")
                 stopAtEnd()
                 return
             }
@@ -329,12 +352,23 @@ final class PlayerEngine: ObservableObject {
 
     func prev() {
         guard !queue.isEmpty else { return }
-        if progress > 4 {
+        let baseIndex = pendingIndex >= 0 ? pendingIndex : index
+        if pendingIndex < 0 && progress > 4 {
             seek(to: 0)
             return
         }
-        var i = index - 1
+        var i = baseIndex - 1
         if i < 0 { i = mode == .order ? 0 : queue.count - 1 }
+        if pendingIndex >= 0, queue[i].uid == current?.uid, player != nil {
+            loadToken += 1
+            feed?.close()
+            pendingIndex = -1
+            switching = false
+            switchingTitle = ""
+            isLoading = false
+            shouldPlayAfterSwitch = nil
+            return
+        }
         playedIDs.insert(queue[i].uid)
         go(to: i, userTriggered: true)
     }
@@ -353,18 +387,40 @@ final class PlayerEngine: ObservableObject {
     }
 
     func setShuffle(_ on: Bool) {
+        guard shuffle != on else { return }
+        if naturalQueue.isEmpty { naturalQueue = queue }
+
+        let pendingTrack = queue.indices.contains(pendingIndex) ? queue[pendingIndex] : nil
+        let selectedTrack: Track?
+        if let pendingTrack { selectedTrack = pendingTrack }
+        else if let current { selectedTrack = current }
+        else { selectedTrack = queue.indices.contains(index) ? queue[index] : nil }
+
         shuffle = on
         if on {
-            playedIDs = [current?.uid ?? ""]
-            var rest = queue.filter { $0.uid != current?.uid }
+            guard let selectedTrack else { return }
+            var rest = naturalQueue.filter { $0.uid != selectedTrack.uid }
             rest.shuffle()
-            if let c = current {
-                queue = [c] + rest
-                index = 0
+            queue = [selectedTrack] + rest
+            if let current { index = queue.firstIndex(where: { $0.uid == current.uid }) ?? 0 }
+            else { index = 0 }
+            pendingIndex = pendingTrack == nil ? -1 : 0
+            playedIDs = Set([current?.uid, selectedTrack.uid].compactMap { $0 })
+        } else {
+            queue = naturalQueue
+            if let current, let currentIndex = queue.firstIndex(where: { $0.uid == current.uid }) {
+                index = currentIndex
+            } else if let selectedTrack,
+                      let selectedIndex = queue.firstIndex(where: { $0.uid == selectedTrack.uid }) {
+                index = selectedIndex
+            }
+            if let pendingTrack {
+                pendingIndex = queue.firstIndex(where: { $0.uid == pendingTrack.uid }) ?? -1
             } else {
-                queue = rest
+                pendingIndex = -1
             }
         }
+        saveSession()
     }
 
     func cycleMode() {
@@ -373,6 +429,7 @@ final class PlayerEngine: ObservableObject {
         case .loop: mode = .single
         case .single: mode = .order
         }
+        saveSession()
     }
 
     func enqueueNext(_ t: Track) {
@@ -381,8 +438,20 @@ final class PlayerEngine: ObservableObject {
             play(track: t)
             return
         }
-        list.insert(t, at: min(index + 1, list.count))
+        let baseIndex = pendingIndex >= 0 ? pendingIndex : index
+        let insertionIndex = min(baseIndex + 1, list.count)
+        list.insert(t, at: insertionIndex)
         queue = list
+
+        if naturalQueue.isEmpty { naturalQueue = list }
+        let anchorID = pendingIndex >= 0 && queue.indices.contains(baseIndex)
+            ? queue[baseIndex].uid : current?.uid
+        if let anchorID, let naturalIndex = naturalQueue.firstIndex(where: { $0.uid == anchorID }) {
+            naturalQueue.insert(t, at: min(naturalIndex + 1, naturalQueue.count))
+        } else {
+            naturalQueue.append(t)
+        }
+        saveSession()
     }
 
     /// 手动换源：key 传 nil 表示"随便下一个能出的源"，传具体值表示"就用这家"
@@ -406,6 +475,8 @@ final class PlayerEngine: ObservableObject {
     }
 
     private func stopAtEnd() {
+        pendingIndex = -1
+        shouldPlayAfterSwitch = nil
         player?.pause()
         isPlaying = false
         saveSession()
@@ -476,6 +547,7 @@ final class PlayerEngine: ObservableObject {
         guard newIndex >= 0, newIndex < queue.count else { return }
         let target = queue[newIndex]
         pendingIndex = newIndex
+        shouldPlayAfterSwitch = true
         loadToken += 1
         let token = loadToken
         startAt = 0
@@ -486,6 +558,7 @@ final class PlayerEngine: ObservableObject {
             switchingTitle = target.title
             isLoading = false
         } else {
+            stopPlayer()
             current = target
             isLoading = true
             switching = false
@@ -502,9 +575,26 @@ final class PlayerEngine: ObservableObject {
 
     /// 重连：不换歌，只换源，保留进度
     private func reconnect(_ t: Track, only: Source? = nil, avoid: Set<Source> = [], quiet: Bool = false) {
+        if queue.indices.contains(pendingIndex), queue[pendingIndex].uid != t.uid {
+            pendingIndex = -1
+            switching = false
+            switchingTitle = ""
+            if !queue.contains(where: { $0.uid == t.uid }) {
+                queue = [t]
+                naturalQueue = [t]
+                index = 0
+                playedIDs = [t.uid]
+            } else if let currentIndex = queue.firstIndex(where: { $0.uid == t.uid }) {
+                index = currentIndex
+            }
+        }
         loadToken += 1
         let token = loadToken
+        shouldPlayAfterSwitch = player == nil
+            ? (shouldPlayAfterSwitch ?? true)
+            : isPlaying
         startAt = progress
+        errorText = nil
         if player != nil && isPlaying {
             switching = true
             switchingTitle = t.title
@@ -627,12 +717,14 @@ final class PlayerEngine: ObservableObject {
             progress = 0
         }
 
-        p.play()
+        let shouldPlay = shouldPlayAfterSwitch ?? true
+        if shouldPlay { p.play() } else { p.pause() }
 
         current = track
         if pendingIndex >= 0 { index = pendingIndex; pendingIndex = -1 }
         duration = seconds > 0 ? seconds : track.duration
-        isPlaying = true
+        isPlaying = shouldPlay
+        shouldPlayAfterSwitch = nil
         interrupted = false
         isLoading = false
         switching = false
@@ -686,9 +778,18 @@ final class PlayerEngine: ObservableObject {
         // 断网兜底：队列里找一首已经存到本地的先顶上，别让界面空转
         Task { @MainActor in
             guard token == self.loadToken else { return }
+            // 换当前歌曲的音源失败时，保留仍在播放的原音源，不要误跳到下一首。
+            if self.player != nil, self.current?.uid == track.uid {
+                self.pendingIndex = -1
+                self.shouldPlayAfterSwitch = nil
+                self.showNotice("换源失败，继续当前音源")
+                return
+            }
+
+            let failedIndex = self.pendingIndex >= 0 ? self.pendingIndex : self.index
             if self.queue.count > 1 {
                 for off in 1...self.queue.count {
-                    let i = (self.index + off) % self.queue.count
+                    let i = (failedIndex + off) % self.queue.count
                     let cand = self.queue[i]
                     if cand.uid == track.uid { continue }
                     if await AudioCache.shared.local(for: AudioCache.songKey(cand)) != nil {
@@ -700,23 +801,58 @@ final class PlayerEngine: ObservableObject {
                 }
             }
             self.errorText = "这首没存过，联网才能放"
-            self.autoSkip()
+            self.autoSkip(after: failedIndex)
         }
     }
 
-    private func autoSkip() {
+    private func autoSkip(after failedIndex: Int) {
         failStreak += 1
         if failStreak >= 3 {
             failStreak = 0
+            pendingIndex = -1
             player?.pause()
             isPlaying = false
             errorText = "连着三首都取不到，先停一下。等会儿再试，或者去我的—音源管理里看看哪家在冷却"
             return
         }
-        guard queue.count > 1 else { return }
-        var ni = index + 1
-        if ni >= queue.count { ni = mode == .order ? index : 0 }
-        guard ni != index else { return }
+        guard queue.count > 1 else {
+            pendingIndex = -1
+            return
+        }
+
+        let ni: Int
+        if shuffle {
+            let remaining = queue.indices.filter {
+                $0 != failedIndex && !playedIDs.contains(queue[$0].uid)
+            }
+            if let pick = remaining.randomElement() {
+                ni = pick
+            } else if mode != .order {
+                playedIDs.removeAll()
+                ni = queue.indices.filter { $0 != failedIndex }.randomElement() ?? failedIndex
+            } else {
+                pendingIndex = -1
+                stopAtEnd()
+                return
+            }
+        } else {
+            let next = failedIndex + 1
+            if next < queue.count {
+                ni = next
+            } else if mode != .order {
+                ni = 0
+            } else {
+                pendingIndex = -1
+                stopAtEnd()
+                return
+            }
+        }
+        guard ni != failedIndex else {
+            pendingIndex = -1
+            stopAtEnd()
+            return
+        }
+        playedIDs.insert(queue[ni].uid)
         showNotice("这首取不到，已跳到下一首")
         go(to: ni, userTriggered: false)
     }

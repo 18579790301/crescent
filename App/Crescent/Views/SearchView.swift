@@ -36,9 +36,19 @@ struct SearchView: View {
             .background(T.bg.ignoresSafeArea())
             .navigationBarHidden(true)
         }
-        .onAppear { focused = true }
+        .onAppear {
+            focused = true
+            if !keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && results.isEmpty {
+                scheduleAutoSearch(keyword)
+            }
+        }
         .onChange(of: keyword) { v in
             scheduleAutoSearch(v)
+        }
+        .onDisappear {
+            searchTask?.cancel()
+            searchTask = nil
+            searching = false
         }
     }
 
@@ -55,7 +65,7 @@ struct SearchView: View {
                     .foregroundColor(T.ink)
                     .focused($focused)
                     .submitLabel(.search)
-                    .onSubmit { Task { await runSearch() } }
+                    .onSubmit { submitSearch() }
                 if !keyword.isEmpty {
                     Button {
                         keyword = ""
@@ -102,7 +112,7 @@ struct SearchView: View {
             if searching {
                 HStack(spacing: 6) {
                     ProgressView().scaleEffect(0.7)
-                    Text("正在检索八家音源…")
+                    Text("正在检索多个音源…")
                         .font(.system(size: 12.5))
                         .foregroundColor(T.ink2)
                 }
@@ -120,8 +130,16 @@ struct SearchView: View {
                 Menu {
                     ForEach(lib.playlists) { pl in
                         Button("加入「\(pl.name)」") {
-                            for t in filtered { lib.add(t, to: pl.id) }
-                            lib.toast = "已把 \(filtered.count) 首加入「\(pl.name)」"
+                            let added = filtered.reduce(into: 0) { count, track in
+                                if lib.add(track, to: pl.id) { count += 1 }
+                            }
+                            if added == filtered.count {
+                                lib.toast = "已把 \(added) 首加入「\(pl.name)」"
+                            } else if added > 0 {
+                                lib.toast = "加入 \(added) 首，另有 \(filtered.count - added) 首已在歌单中"
+                            } else {
+                                lib.toast = "这些歌曲都已在「\(pl.name)」中"
+                            }
                         }
                     }
                 } label: {
@@ -230,6 +248,15 @@ struct SearchView: View {
             if Task.isCancelled { return }
             await runSearch(kw)
         }
+    }
+
+    /// Explicit submit replaces the pending debounce, avoiding a duplicate search.
+    private func submitSearch() {
+        searchTask?.cancel()
+        let kw = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kw.isEmpty else { return }
+        searching = true
+        searchTask = Task { await runSearch(kw) }
     }
 
     @MainActor

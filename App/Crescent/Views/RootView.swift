@@ -9,7 +9,7 @@ struct RootView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             TabView(selection: $tab) {
-                PlayerTabView()
+                PlayerTabView(selectedTab: $tab)
                     .tabItem { Label("播放", systemImage: "play.circle") }
                     .tag(0)
 
@@ -83,20 +83,25 @@ struct MiniPlayer: View {
     var body: some View {
         if let t = player.current {
             HStack(spacing: 10) {
-                TrackCover(track: t, size: 42, radius: 10)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(t.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(T.ink)
-                        .lineLimit(1)
-                    Text(t.artist)
-                        .font(.system(size: 11))
-                        .foregroundColor(T.ink2)
-                        .lineLimit(1)
+                Button(action: onTap) {
+                    HStack(spacing: 10) {
+                        TrackCover(track: t, size: 42, radius: 10)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(t.title)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(T.ink)
+                                .lineLimit(1)
+                            Text(t.artist)
+                                .font(.system(size: 11))
+                                .foregroundColor(T.ink2)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                    }
+                    .contentShape(Rectangle())
                 }
-
-                Spacer(minLength: 4)
+                .buttonStyle(.plain)
+                .accessibilityLabel("打开播放器，正在播放：\(t.title)")
 
                 Button {
                     player.toggle()
@@ -111,6 +116,8 @@ struct MiniPlayer: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .disabled(player.isLoading)
+                .accessibilityLabel(player.isLoading ? "歌曲加载中" : (player.isPlaying ? "暂停" : "播放"))
 
                 Button {
                     player.next()
@@ -121,6 +128,7 @@ struct MiniPlayer: View {
                         .frame(width: 26, height: 26)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("播放下一首")
             }
             .padding(.horizontal, 8)
             .padding(.trailing, 4)
@@ -132,8 +140,6 @@ struct MiniPlayer: View {
                     .stroke(Color.black.opacity(0.05), lineWidth: 0.5)
             )
             .shadow(color: T.navy.opacity(0.14), radius: 12, x: 0, y: 5)
-            .contentShape(Rectangle())
-            .onTapGesture { onTap() }
         }
     }
 }

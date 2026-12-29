@@ -149,7 +149,7 @@ struct MeView: View {
 
     private var stats: some View {
         HStack(spacing: 0) {
-            statItem("\(lib.totalTracks)", "歌单歌曲")
+            statItem("\(lib.totalTracks)", "已收录歌曲")
             divider
             statItem("\(lib.favorites.count)", "收藏")
             divider
@@ -208,6 +208,10 @@ struct MeView: View {
                         .frame(height: 38)
                     if clearing {
                         ProgressView().scaleEffect(0.8)
+                    } else if lib.cacheBytes == 0 {
+                        Text("暂无缓存")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(T.ink3)
                     } else {
                         Text("立即清理")
                             .font(.system(size: 13, weight: .semibold))
@@ -216,6 +220,7 @@ struct MeView: View {
                 }
             }
             .buttonStyle(.plain)
+            .disabled(clearing || lib.cacheBytes == 0)
             .padding(.top, 12)
         }
         .padding(16)
@@ -313,7 +318,7 @@ struct MeView: View {
             .buttonStyle(.plain)
             HLine()
 
-            HStack {
+            Toggle(isOn: $lib.tasteOn) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("推荐按口味一半")
                         .font(.system(size: 14))
@@ -322,54 +327,46 @@ struct MeView: View {
                         .font(.system(size: 11.5))
                         .foregroundColor(T.ink2)
                 }
-                Spacer()
-                Toggle("", isOn: $lib.tasteOn)
-                    .labelsHidden()
             }
-            .frame(height: 62)
+            .tint(T.green)
+            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
             HLine()
 
-            HStack {
+            Toggle(isOn: Binding(
+                get: { lib.clearOnLaunch },
+                set: { v in
+                    lib.clearOnLaunch = v
+                    lib.save()
+                }
+            )) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("每次打开换一批推荐")
+                    Text("启动时换一批推荐")
                         .font(.system(size: 14))
                         .foregroundColor(T.ink)
-                    Text("启动时重新洗牌，不会连着两遍一样")
+                    Text("开启后启动时重新洗牌；关闭后沿用上次推荐")
                         .font(.system(size: 11))
                         .foregroundColor(T.ink2)
                 }
-                Spacer()
-                Toggle("", isOn: Binding(
-                    get: { lib.clearOnLaunch },
-                    set: { v in
-                        lib.clearOnLaunch = v
-                        lib.save()
-                    }
-                ))
-                .labelsHidden()
-                .tint(T.green)
             }
-            .frame(height: 60)
+            .tint(T.green)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             HLine()
 
-            HStack {
+            Toggle(isOn: Binding(
+                get: { PlayerEngine.autoPlayOnLaunch },
+                set: { PlayerEngine.autoPlayOnLaunch = $0 }
+            )) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("启动即播放")
                         .font(.system(size: 14))
                         .foregroundColor(T.ink)
-                    Text("打开 App 就接着上次那首、上次的位置继续放")
+                    Text("打开 App 后继续上次的歌曲和进度")
                         .font(.system(size: 11))
                         .foregroundColor(T.ink2)
                 }
-                Spacer()
-                Toggle("", isOn: Binding(
-                    get: { PlayerEngine.autoPlayOnLaunch },
-                    set: { PlayerEngine.autoPlayOnLaunch = $0 }
-                ))
-                .labelsHidden()
-                .tint(T.green)
             }
-            .frame(height: 60)
+            .tint(T.green)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             HLine()
 
 

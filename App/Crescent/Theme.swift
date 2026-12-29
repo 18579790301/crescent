@@ -82,6 +82,7 @@ extension View {
 struct SectionHeader: View {
     let title: String
     var action: String? = nil
+    var actionDisabled: Bool = false
     var onTap: () -> Void = {}
 
     var body: some View {
@@ -95,8 +96,11 @@ struct SectionHeader: View {
                     Text(action)
                         .font(.system(size: 12.5))
                         .foregroundColor(T.ink2)
+                        .frame(minHeight: 40)
                 }
                 .buttonStyle(.plain)
+                .disabled(actionDisabled)
+                .opacity(actionDisabled ? 0.55 : 1)
             }
         }
         .padding(.top, 12)
@@ -188,6 +192,11 @@ struct TextPrompt: View {
     @Binding var text: String
     var onOK: () -> Void
     var onCancel: () -> Void
+    @FocusState private var focused: Bool
+
+    private var canSubmit: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -196,6 +205,9 @@ struct TextPrompt: View {
                 .foregroundColor(T.ink)
             TextField("歌单名", text: $text)
                 .textFieldStyle(.plain)
+                .focused($focused)
+                .submitLabel(.done)
+                .onSubmit { if canSubmit { onOK() } }
                 .padding(.horizontal, 12)
                 .frame(height: 40)
                 .background(T.bgGroup)
@@ -213,6 +225,8 @@ struct TextPrompt: View {
                     .background(T.navy)
                     .foregroundColor(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .disabled(!canSubmit)
+                    .opacity(canSubmit ? 1 : 0.5)
             }
             .font(.system(size: 14, weight: .medium))
         }
@@ -220,6 +234,7 @@ struct TextPrompt: View {
         .frame(maxWidth: 300)
         .background(T.card)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .onAppear { focused = true }
     }
 }
 
@@ -292,9 +307,11 @@ struct HeartButton: View {
             Image(systemName: fav ? "heart.fill" : "heart")
                 .font(.system(size: compact ? 15 : 17, weight: .regular))
                 .foregroundColor(fav ? T.accent : T.ink3)
-                .frame(width: compact ? 34 : 38, height: compact ? 34 : 38)
+                .frame(width: compact ? 40 : 44, height: compact ? 40 : 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(fav ? "取消收藏：\(track.title)" : "收藏：\(track.title)")
+        .accessibilityHint("只更改收藏状态，不会开始播放")
     }
 }

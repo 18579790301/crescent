@@ -35,9 +35,10 @@ struct PlaylistsView: View {
                     ZStack {
                         Color.black.opacity(0.25).ignoresSafeArea()
                         TextPrompt(title: "新建歌单", text: $newName) {
-                            lib.createPlaylist(name: newName)
-                            newName = ""
-                            showNew = false
+                            if lib.createPlaylist(name: newName) {
+                                newName = ""
+                                showNew = false
+                            }
                         } onCancel: {
                             newName = ""
                             showNew = false
@@ -90,7 +91,7 @@ struct PlaylistsView: View {
         VStack(spacing: 0) {
             // 全部音乐：点进去先看有哪些歌，再挑一首播
             NavigationLink {
-                AllMusicView(tracks: allTracks)
+                AllMusicView()
                     .environmentObject(player)
                     .environmentObject(lib)
             } label: {
@@ -120,19 +121,21 @@ struct PlaylistsView: View {
             HLine()
 
             ForEach(Array(lib.playlists.enumerated()), id: \.element.id) { idx, pl in
+                let playlistTracks = pl.name == "我喜欢的音乐" ? lib.favorites + pl.tracks : pl.tracks
+                let playlistCount = Set(playlistTracks.map(\.uid)).count
                 NavigationLink {
                     PlaylistDetailView(playlistID: pl.id)
                         .environmentObject(player)
                         .environmentObject(lib)
                 } label: {
                     HStack(spacing: 13) {
-                        CoverArt(seed: pl.name, url: pl.tracks.first?.cover, size: 50, radius: 12)
+                        CoverArt(seed: pl.name, url: playlistTracks.first?.cover, size: 50, radius: 12)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(pl.name == "我喜欢的音乐" ? "我喜欢的音乐" : pl.name)
                                 .font(.system(size: 14.5, weight: .semibold))
                                 .foregroundColor(T.ink)
                                 .lineLimit(1)
-                            Text("\(pl.tracks.count) 首")
+                            Text("\(playlistCount) 首")
                                 .font(.system(size: 11.5))
                                 .foregroundColor(T.ink2)
                         }
@@ -146,10 +149,12 @@ struct PlaylistsView: View {
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
-                    Button(role: .destructive) {
-                        pendingDelete = pl
-                    } label: {
-                        Text("删除歌单")
+                    if pl.name != "我喜欢的音乐" {
+                        Button(role: .destructive) {
+                            pendingDelete = pl
+                        } label: {
+                            Text("删除歌单")
+                        }
                     }
                 }
 
@@ -247,11 +252,17 @@ struct PlaylistDetailView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .contextMenu {
-                                    Button(lib.isFavorite(t) ? "取消收藏" : "收藏") {
-                                        lib.toggleFavorite(t)
-                                    }
-                                    Button("从歌单移除", role: .destructive) {
-                                        lib.remove(t, from: playlistID)
+                                    if playlist?.name == "我喜欢的音乐" {
+                                        Button("从我喜欢的音乐移除", role: .destructive) {
+                                            lib.remove(t, from: playlistID)
+                                        }
+                                    } else {
+                                        Button(lib.isFavorite(t) ? "取消收藏" : "收藏") {
+                                            lib.toggleFavorite(t)
+                                        }
+                                        Button("从歌单移除", role: .destructive) {
+                                            lib.remove(t, from: playlistID)
+                                        }
                                     }
                                 }
                                 HeartButton(track: t, compact: true)
@@ -307,12 +318,16 @@ struct PlaylistDetailView: View {
 // MARK: - 全部音乐
 
 struct AllMusicView: View {
-    let tracks: [Track]
-
     @EnvironmentObject var player: PlayerEngine
     @EnvironmentObject var lib: Library
 
     @State private var query = ""
+
+    private var tracks: [Track] {
+        let all = lib.favorites + lib.playlists.flatMap(\.tracks)
+        var seen = Set<String>()
+        return all.filter { seen.insert($0.uid).inserted }
+    }
 
     private var list: [Track] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -325,9 +340,35 @@ struct AllMusicView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
+                if !tracks.isEmpty {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 13))
+                            .foregroundColor(T.ink3)
+                        TextField("搜索全部音乐", text: $query)
+                            .font(.system(size: 13.5))
+                        if !query.isEmpty {
+                            Button { query = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(T.ink3)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 38)
+                    .background(T.field)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                }
+
                 if tracks.isEmpty {
                     EmptyHint(text: "还没有歌，先去发现页听听")
                         .padding(.top, 30)
+                } else if list.isEmpty {
+                    EmptyHint(text: "全部音乐里没有匹配结果")
+                        .padding(.top, 18)
                 } else {
                     ForEach(Array(list.enumerated()), id: \.element.uid) { idx, t in
                         HStack(spacing: 2) {
@@ -347,6 +388,9 @@ struct AllMusicView: View {
             .padding(.bottom, 140)
         }
         .background(T.bg.ignoresSafeArea())
+        .onChange(of: tracks.map(\.uid)) { _ in
+            if !query.isEmpty && list.isEmpty { query = "" }
+        }
         .navigationTitle("全部音乐")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

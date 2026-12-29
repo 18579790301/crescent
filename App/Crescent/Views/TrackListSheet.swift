@@ -45,6 +45,9 @@ struct TrackListSheet: View {
 
                 ScrollView {
                     LazyVStack(spacing: 0) {
+                        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && list.isEmpty {
+                            EmptyHint(text: "这批歌里没有匹配结果")
+                        }
                         ForEach(Array(list.enumerated()), id: \.element.uid) { idx, t in
                             HStack(spacing: 2) {
                             Button {
@@ -93,11 +96,13 @@ struct TrackListSheet: View {
                     Button("关闭") { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        player.playAll(tracks.shuffled(), startAt: 0, origin: origin)
-                        dismiss()
-                    } label: {
-                        Label("随机", systemImage: "shuffle")
+                    if !list.isEmpty {
+                        Button {
+                            player.playAll(list.shuffled(), startAt: 0, origin: origin)
+                            dismiss()
+                        } label: {
+                            Label("随机", systemImage: "shuffle")
+                        }
                     }
                 }
             }

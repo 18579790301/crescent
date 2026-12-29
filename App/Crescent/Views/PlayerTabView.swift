@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 播放页作为第一个 tab：整页铺开，上下滑就切歌（上一个/下一个）
 struct PlayerTabView: View {
+    @Binding var selectedTab: Int
     @EnvironmentObject var player: PlayerEngine
     @State private var dragY: CGFloat = 0
     @State private var busy = false
@@ -27,7 +28,7 @@ struct PlayerTabView: View {
                         .offset(y: -h + dragY)
                 }
 
-                PlayerView()
+                PlayerView(onExplore: { selectedTab = 1 })
                     .offset(y: dragY * 0.28)
                     .scaleEffect(1 - min(abs(dragY) / h, 1) * 0.05)
             }

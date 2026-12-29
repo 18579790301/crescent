@@ -17,6 +17,7 @@ struct DiscoverView: View {
     @State private var channel: Channel = .mixed
     @State private var channelTracks: [Track] = []
     @State private var loadingChannel = false
+    @State private var channelRequestID = UUID()
 
     private let charts: [ChartKind] = [.hot, .fresh, .rising]
 
@@ -116,8 +117,10 @@ struct DiscoverView: View {
             }
             .padding(.top, 12)
 
-            SectionHeader(title: channel.title, action: "换一批 ⟳") {
-                Task { await loadChannel(force: true) }
+            SectionHeader(title: channel.title,
+                          action: loadingChannel ? "正在更新…" : "换一批 ⟳",
+                          actionDisabled: loadingChannel) {
+                Task { await loadChannel() }
             }
 
             HStack(spacing: 4) {
@@ -210,28 +213,38 @@ struct DiscoverView: View {
         guard channel != c else { return }
         channel = c
         channelTracks = []
-        Task { await loadChannel(force: true) }
+        Task { await loadChannel() }
     }
 
     @MainActor
-    private func loadChannel(force: Bool = false) async {
-        guard !loadingChannel else { return }
+    private func loadChannel() async {
+        let requestedChannel = channel
+        let requestID = UUID()
+        channelRequestID = requestID
         loadingChannel = true
+        defer {
+            if channelRequestID == requestID { loadingChannel = false }
+        }
+
         let artists = Array(lib.recents.prefix(6).map { $0.artist })
-        let list = await ChannelFeed.make(channel: channel,
+        let list = await ChannelFeed.make(channel: requestedChannel,
                                          tasteOn: lib.tasteOn,
                                          favorites: lib.favorites,
                                          recentArtists: artists,
                                          limit: 30)
+        guard !Task.isCancelled,
+              channelRequestID == requestID,
+              channel == requestedChannel else { return }
         if !list.isEmpty { channelTracks = list }
-        loadingChannel = false
     }
 
     // MARK: - 今日推荐
 
     private var recoSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "今日推荐", action: "换一批 ⟳") {
+            SectionHeader(title: "今日推荐",
+                          action: loadingReco ? "正在更新…" : "换一批 ⟳",
+                          actionDisabled: loadingReco) {
                 Task { await loadReco(force: true) }
             }
 
@@ -290,6 +303,7 @@ struct DiscoverView: View {
                         chartTile(k)
                     }
                     .buttonStyle(.plain)
+                    .disabled(busyChart != nil)
                 }
                 Button {
                     playBang(BangCard(id: 0, title: "每日随机", subtitle: "每次都不一样",
@@ -299,6 +313,7 @@ struct DiscoverView: View {
                                       colors: [0x3B8176, 0x1B4252], word: nil))
                 }
                 .buttonStyle(.plain)
+                .disabled(busyBang != nil)
             }
         }
     }
@@ -534,6 +549,7 @@ struct DiscoverView: View {
 
     @MainActor
     private func playBang(_ b: BangCard) {
+        guard busyBang == nil else { return }
         busyBang = b.id
         Task {
             var list: [Track] = []
